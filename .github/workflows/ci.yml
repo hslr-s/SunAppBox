@@ -1,0 +1,54 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: web/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - run: CGO_ENABLED=0 go test -mod=readonly ./...
+      - run: ./scripts/build.sh
+      - run: node web/tests/locales.mjs
+      - run: docker compose config --quiet
+      - run: docker build --tag sun-appbox:ci .
+      - run: ./scripts/check-image.sh sun-appbox:ci
+
+      - name: Build and verify release packages
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          ./scripts/package.sh v0.0.0-ci
+          (
+            cd dist-release
+            test "$(find . -maxdepth 1 -name '*.zip' | wc -l)" -eq 6
+            sha256sum -c SHA256SUMS-v0.0.0-ci.txt
+          )
+      - uses: docker/setup-qemu-action@v3
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          platforms: arm64
+      - uses: docker/setup-buildx-action@v3
+        if: github.event_name == 'workflow_dispatch'
+      - name: Verify both release image platforms
+        if: github.event_name == 'workflow_dispatch'
+        run: docker buildx build --platform linux/amd64,linux/arm64 --output type=cacheonly .

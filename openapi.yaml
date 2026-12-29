@@ -1,0 +1,938 @@
+openapi: 3.1.0
+info:
+  title: Sun-AppBox OpenAPI V1
+  version: 1.1.0
+  description: 外部客户端管理本主体应用、包版本、图标和网络白名单。
+servers:
+- url: http://127.0.0.1:8080
+security:
+- OpenAPIToken: []
+paths:
+  /openapi/v1/apps:
+    get:
+      operationId: listApps
+      summary: 查询本主体的应用
+      description: 需要 app:read
+      parameters:
+      - $ref: '#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AppList'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '413':
+          $ref: '#/components/responses/Error413'
+        '415':
+          $ref: '#/components/responses/Error415'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '503':
+          $ref: '#/components/responses/Error503'
+    post:
+      operationId: createApp
+      summary: 创建静态应用或严格隔离的在线书签
+      description: 必需权限 app:create
+      parameters:
+      - $ref: '#/components/parameters/IdempotencyKey'
+      - $ref: '#/components/parameters/RequestId'
+      responses:
+        '201':
+          description: 创建静态应用或严格隔离的在线书签
+          headers:
+            Request-Id:
+              schema:
+                type: string
+              required: true
+              description: 请求追踪 ID
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreatedApp'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '413':
+          $ref: '#/components/responses/Error413'
+        '415':
+          $ref: '#/components/responses/Error415'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '500':
+          $ref: '#/components/responses/Error500'
+        '503':
+          $ref: '#/components/responses/Error503'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/LocalInput'
+            encoding:
+              file:
+                contentType: text/html, application/zip
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OnlineInput'
+  /openapi/v1/apps/{appID}:
+    get:
+      operationId: getApp
+      summary: 查看本主体的应用
+      description: 需要 app:read
+      parameters:
+      - $ref: '#/components/parameters/RequestId'
+      - name: appID
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/UUID'
+        description: 安装 UUID
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreatedApp'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '413':
+          $ref: '#/components/responses/Error413'
+        '415':
+          $ref: '#/components/responses/Error415'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '503':
+          $ref: '#/components/responses/Error503'
+    patch:
+      operationId: updateApp
+      summary: 修改本调用主体创建的应用
+      description: 需要 app:update，变更 compatibleLocal 还需要 app:compatibility:configure。
+      parameters:
+      - $ref: '#/components/parameters/IdempotencyKey'
+      - $ref: '#/components/parameters/RequestId'
+      - name: appID
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/UUID'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateInput'
+      responses:
+        '200':
+          description: 更新后的应用资源
+          headers:
+            Request-Id:
+              schema:
+                type: string
+              required: true
+              description: 请求追踪 ID
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreatedApp'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '500':
+          $ref: '#/components/responses/Error500'
+        '503':
+          $ref: '#/components/responses/Error503'
+    delete:
+      operationId: deleteApp
+      summary: 删除本调用主体创建的应用
+      description: 必需权限 app:delete
+      parameters:
+      - $ref: '#/components/parameters/IdempotencyKey'
+      - $ref: '#/components/parameters/RequestId'
+      - name: appID
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/UUID'
+      responses:
+        '204':
+          description: 删除本调用主体创建的应用
+          headers:
+            Request-Id:
+              schema:
+                type: string
+              required: true
+              description: 请求追踪 ID
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '500':
+          $ref: '#/components/responses/Error500'
+        '503':
+          $ref: '#/components/responses/Error503'
+  /openapi/v1/icons:
+    post:
+      operationId: uploadIcon
+      summary: 上传 PNG 或 JPEG 并转码为 PNG
+      description: 必需权限 icon:upload
+      parameters:
+      - $ref: '#/components/parameters/IdempotencyKey'
+      - $ref: '#/components/parameters/RequestId'
+      responses:
+        '201':
+          description: 上传 PNG 或 JPEG 并转码为 PNG
+          headers:
+            Request-Id:
+              schema:
+                type: string
+              required: true
+              description: 请求追踪 ID
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Icon'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '413':
+          $ref: '#/components/responses/Error413'
+        '415':
+          $ref: '#/components/responses/Error415'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '500':
+          $ref: '#/components/responses/Error500'
+        '503':
+          $ref: '#/components/responses/Error503'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/IconInput'
+            encoding:
+              file:
+                contentType: image/png, image/jpeg
+  /openapi/v1/apps/{appID}/package:
+    post:
+      operationId: uploadAppVersion
+      summary: 预检或提交新版包
+      description: 需要 app:package:update
+      parameters:
+      - $ref: '#/components/parameters/RequestId'
+      - name: appID
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/UUID'
+        description: 安装 UUID
+      - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PackageResult'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '413':
+          $ref: '#/components/responses/Error413'
+        '415':
+          $ref: '#/components/responses/Error415'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '503':
+          $ref: '#/components/responses/Error503'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PackageUpdate'
+            encoding:
+              file:
+                contentType: text/html, application/zip
+  /openapi/v1/apps/{appID}/network:
+    get:
+      operationId: getNetworkPolicy
+      summary: 查看该应用的透传白名单
+      description: 需要 app:network:configure
+      parameters:
+      - $ref: '#/components/parameters/RequestId'
+      - name: appID
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/UUID'
+        description: 安装 UUID
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NetworkPolicy'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '413':
+          $ref: '#/components/responses/Error413'
+        '415':
+          $ref: '#/components/responses/Error415'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '503':
+          $ref: '#/components/responses/Error503'
+    put:
+      operationId: putNetworkPolicy
+      summary: 完整替换透传白名单与启用状态
+      description: 需要 app:network:configure
+      parameters:
+      - $ref: '#/components/parameters/RequestId'
+      - name: appID
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/UUID'
+        description: 安装 UUID
+      - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NetworkPolicy'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '413':
+          $ref: '#/components/responses/Error413'
+        '415':
+          $ref: '#/components/responses/Error415'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '503':
+          $ref: '#/components/responses/Error503'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NetworkPolicy'
+components:
+  securitySchemes:
+    OpenAPIToken:
+      type: http
+      scheme: bearer
+      bearerFormat: opaque
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema:
+        $ref: '#/components/schemas/UUID'
+      description: 每个逻辑操作使用新 UUID，24 小时内原样重试
+    RequestId:
+      name: Request-Id
+      in: header
+      schema:
+        type: string
+        pattern: ^[A-Za-z0-9._-]{1,128}$
+  responses:
+    Error400:
+      description: INVALID_REQUEST
+      headers:
+        Request-Id:
+          schema:
+            type: string
+          required: true
+          description: 请求追踪 ID
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Error401:
+      description: INVALID_TOKEN
+      headers:
+        Request-Id:
+          schema:
+            type: string
+          required: true
+          description: 请求追踪 ID
+        WWW-Authenticate:
+          schema:
+            type: string
+            const: Bearer
+          required: true
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Error403:
+      description: INSUFFICIENT_SCOPE
+      headers:
+        Request-Id:
+          schema:
+            type: string
+          required: true
+          description: 请求追踪 ID
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Error404:
+      description: APP_NOT_FOUND
+      headers:
+        Request-Id:
+          schema:
+            type: string
+          required: true
+          description: 请求追踪 ID
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Error409:
+      description: KEY_CONFLICT / IN_PROGRESS
+      headers:
+        Request-Id:
+          schema:
+            type: string
+          required: true
+          description: 请求追踪 ID
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Error413:
+      description: LIMIT_EXCEEDED
+      headers:
+        Request-Id:
+          schema:
+            type: string
+          required: true
+          description: 请求追踪 ID
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Error415:
+      description: UNSUPPORTED_MEDIA
+      headers:
+        Request-Id:
+          schema:
+            type: string
+          required: true
+          description: 请求追踪 ID
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Error422:
+      description: INVALID_ENTRY / ENTRY_REQUIRED / INVALID_ARCHIVE / INVALID_URL / INVALID_ICON / INVALID_FIELD
+      headers:
+        Request-Id:
+          schema:
+            type: string
+          required: true
+          description: 请求追踪 ID
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Error429:
+      description: RATE_LIMITED
+      headers:
+        Request-Id:
+          schema:
+            type: string
+          required: true
+          description: 请求追踪 ID
+        Retry-After:
+          schema:
+            type: integer
+            minimum: 1
+          required: true
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Error500:
+      description: INTERNAL
+      headers:
+        Request-Id:
+          schema:
+            type: string
+          required: true
+          description: 请求追踪 ID
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Error503:
+      description: UNAVAILABLE
+      headers:
+        Request-Id:
+          schema:
+            type: string
+          required: true
+          description: 请求追踪 ID
+        Retry-After:
+          schema:
+            type: integer
+            minimum: 1
+          required: true
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+  schemas:
+    UUID:
+      type: string
+      format: uuid
+    LocalInput:
+      type: object
+      additionalProperties: false
+      required:
+      - kind
+      - file
+      properties:
+        kind:
+          type: string
+          const: local
+        name:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: 去除首尾空白后非空
+        description:
+          type: string
+          maxLength: 200
+        iconID:
+          $ref: '#/components/schemas/UUID'
+        file:
+          type: string
+          format: binary
+        entry:
+          type: string
+          minLength: 1
+          maxLength: 512
+          description: 相对 HTML 路径，UTF-8 最多 512 字节，最多 32 段
+        logicalAppID:
+          type: string
+          description: 普通包可指定 local.<slug>。原生包如提供，必须匹配 manifest。
+      description: 普通包必须填写 name；原生 ZIP 可使用 app.json 中的名称。
+    UpdateInput:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: 去除首尾空白后非空
+        description:
+          type: string
+          maxLength: 200
+        iconID:
+          type: string
+          description: 本主体上传的图标 UUID，空字符串表示清除图标引用
+        url:
+          type: string
+          format: uri
+          pattern: ^https?://
+          maxLength: 4096
+          description: 仅 online 应用可用；变更后重置信任模式
+        entry:
+          type: string
+          minLength: 1
+          maxLength: 512
+          description: 仅 local 应用可用；必须是包内已存在的相对 HTML 路径
+        compatibleLocal:
+          type: boolean
+          description: 仅本地应用。需要 app:compatibility:configure。
+    OnlineInput:
+      type: object
+      additionalProperties: false
+      required:
+      - kind
+      - name
+      - url
+      properties:
+        kind:
+          type: string
+          const: online
+        name:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: 去除首尾空白后非空
+        description:
+          type: string
+          maxLength: 200
+        iconID:
+          $ref: '#/components/schemas/UUID'
+        url:
+          type: string
+          format: uri
+          pattern: ^https?://
+          maxLength: 4096
+          description: 最多 4096 字节，禁止凭据及宿主地址
+    IconInput:
+      type: object
+      additionalProperties: false
+      required:
+      - file
+      properties:
+        file:
+          type: string
+          format: binary
+    LocalApp:
+      type: object
+      additionalProperties: false
+      required:
+      - appID
+      - kind
+      - name
+      - description
+      - trustMode
+      - warnings
+      - entry
+      properties:
+        kind:
+          type: string
+          const: local
+        appID:
+          $ref: '#/components/schemas/UUID'
+        name:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: 去除首尾空白后非空
+        description:
+          type: string
+          maxLength: 200
+        iconID:
+          $ref: '#/components/schemas/UUID'
+        trustMode:
+          type: boolean
+          description: 信任模式；API 创建和修改均不会开启，修改在线地址会重置为 false
+        warnings:
+          type: array
+          items:
+            type: string
+            enum:
+            - FIXED_PATH
+        entry:
+          type: string
+          minLength: 1
+          maxLength: 512
+          description: 相对 HTML 路径，UTF-8 最多 512 字节，最多 32 段
+        compatibleLocal:
+          type: boolean
+        logicalAppID:
+          type: string
+        version:
+          type: string
+        source:
+          type: string
+          enum:
+          - native
+          - converted
+          - legacy
+    OnlineApp:
+      type: object
+      additionalProperties: false
+      required:
+      - appID
+      - kind
+      - name
+      - description
+      - trustMode
+      - warnings
+      - url
+      properties:
+        kind:
+          type: string
+          const: online
+        appID:
+          $ref: '#/components/schemas/UUID'
+        name:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: 去除首尾空白后非空
+        description:
+          type: string
+          maxLength: 200
+        iconID:
+          $ref: '#/components/schemas/UUID'
+        trustMode:
+          type: boolean
+          description: 信任模式；API 创建和修改均不会开启，修改在线地址会重置为 false
+        warnings:
+          type: array
+          items:
+            type: string
+            enum:
+            - FIXED_PATH
+        url:
+          type: string
+          format: uri
+          pattern: ^https?://
+          maxLength: 4096
+          description: 最多 4096 字节，禁止凭据及宿主地址
+        compatibleLocal:
+          type: boolean
+    CreatedApp:
+      oneOf:
+      - $ref: '#/components/schemas/LocalApp'
+      - $ref: '#/components/schemas/OnlineApp'
+    Icon:
+      type: object
+      additionalProperties: false
+      required:
+      - iconID
+      - path
+      - mediaType
+      - width
+      - height
+      properties:
+        iconID:
+          $ref: '#/components/schemas/UUID'
+        path:
+          type: string
+          pattern: ^/icons/[0-9a-f-]{36}\.png$
+        mediaType:
+          type: string
+          const: image/png
+        width:
+          type: integer
+          minimum: 1
+          maximum: 512
+        height:
+          type: integer
+          minimum: 1
+          maximum: 512
+    Problem:
+      type: object
+      additionalProperties: false
+      required:
+      - type
+      - reason
+      - title
+      - status
+      - instance
+      properties:
+        type:
+          type: string
+          format: uri-reference
+        reason:
+          type: string
+          pattern: ^[A-Z][A-Z0-9_]*$
+        title:
+          type: string
+        status:
+          type: integer
+          minimum: 400
+          maximum: 599
+        instance:
+          type: string
+          format: uri-reference
+        detail:
+          type: string
+        entries:
+          type: array
+          items:
+            type: string
+            minLength: 1
+            maxLength: 512
+            description: 相对 HTML 路径，UTF-8 最多 512 字节，最多 32 段
+          maxItems: 20
+        retryAfter:
+          type: integer
+          minimum: 1
+    AppList:
+      type: object
+      required:
+      - apps
+      properties:
+        apps:
+          type: array
+          items:
+            $ref: '#/components/schemas/CreatedApp'
+    NetworkPolicy:
+      type: object
+      additionalProperties: false
+      required:
+      - enabled
+      - origins
+      properties:
+        enabled:
+          type: boolean
+        origins:
+          type: array
+          maxItems: 12
+          items:
+            type: string
+    PackageUpdate:
+      type: object
+      additionalProperties: false
+      required:
+      - file
+      properties:
+        file:
+          type: string
+          format: binary
+        preview:
+          type: string
+          const: 'true'
+        entry:
+          type: string
+        previousVersion:
+          type: string
+        digest:
+          type: string
+          pattern: ^[a-f0-9]{64}$
+      oneOf:
+      - required:
+        - preview
+        not:
+          anyOf:
+          - required:
+            - previousVersion
+          - required:
+            - digest
+      - required:
+        - previousVersion
+        - digest
+        not:
+          required:
+          - preview
+    PackagePreview:
+      type: object
+      required:
+      - appID
+      - logicalAppID
+      - oldVersion
+      - newVersion
+      - source
+      - digest
+      - entries
+      - suggested
+      - warning
+      properties:
+        appID:
+          $ref: '#/components/schemas/UUID'
+        logicalAppID:
+          type: string
+        oldVersion:
+          type: string
+        newVersion:
+          type: string
+        source:
+          type: string
+        digest:
+          type: string
+          pattern: ^[a-f0-9]{64}$
+        entries:
+          type: array
+          items:
+            type: string
+        suggested:
+          type: string
+        warning:
+          type: boolean
+    PackageResult:
+      oneOf:
+      - $ref: '#/components/schemas/PackagePreview'
+      - $ref: '#/components/schemas/LocalApp'

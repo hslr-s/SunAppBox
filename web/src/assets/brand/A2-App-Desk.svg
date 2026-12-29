@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-labelledby="t"><title id="t">Sun-AppBox — App Desk</title>
+<defs>
+ <linearGradient id="bg" x2="1" y2="1"><stop stop-color="#3158F3"/><stop offset="1" stop-color="#202AB3"/></linearGradient>
+ <linearGradient id="sun" x2="1" y2="1"><stop stop-color="#FFF4A9"/><stop offset="1" stop-color="#FFC12E"/></linearGradient>
+ <linearGradient id="back" x2=".7" y2="1"><stop stop-color="#FF9E66"/><stop offset="1" stop-color="#F24A45"/></linearGradient>
+</defs>
+<rect x="2" y="2" width="124" height="124" rx="28" fill="url(#bg)"/>
+<!-- Nested windows: web applications that can be opened independently. -->
+<g transform="rotate(-8 58 64)">
+ <path d="M20 34Q20 23 33 23H79Q91 23 93 36L97 79Q97 91 85 93L34 93Q22 93 20 80Z" fill="url(#back)"/>
+ <path d="M21 40Q20 25 33 25H79Q89 25 91 40Z" fill="#FFC48B"/>
+ <g fill="#CF5651"><circle cx="31" cy="33" r="2.4"/><circle cx="39" cy="33" r="2.4"/><circle cx="47" cy="33" r="2.4"/></g>
+</g>
+<!-- A soft sun over the layered browser, not a hard sun disk. -->
+<path d="M92 14C95 26 98 27 107 24C116 21 116 26 109 32C104 38 108 43 115 48C121 52 117 56 109 55C101 54 99 60 100 67C100 75 96 76 92 69C87 61 82 64 76 68C69 73 66 70 69 62C72 54 67 50 59 46C54 43 56 38 64 39C74 40 77 33 74 26C71 18 75 15 82 22C88 29 89 22 92 14Z" fill="url(#sun)"/>
+<g transform="rotate(5 67 76)">
+ <path d="M34 46Q34 37 46 37H97Q109 37 109 49V93Q109 108 96 108H47Q34 108 34 95Z" fill="#10248C" opacity=".65" transform="translate(1 3)"/>
+ <path d="M31 47Q31 36 44 36H96Q108 36 108 48V92Q108 104 96 104H44Q31 104 31 92Z" fill="#FFF1D4"/>
+ <path d="M31 51Q31 37 44 37H96Q108 37 108 51Z" fill="#FF805C"/>
+ <g fill="#FFF8E2"><circle cx="41" cy="44" r="2.5"/><circle cx="48.5" cy="44" r="2.5"/><circle cx="56" cy="44" r="2.5"/></g>
+ <rect x="70" y="41" width="29" height="6" rx="3" fill="#FFC8AD"/>
+ <path d="M41 65Q41 59 47 59H55Q61 59 61 65V73Q61 80 55 80H47Q41 80 41 73Z" fill="#4267F1"/>
+ <path d="M46 73 50 67 56 73" fill="none" stroke="#D7EFFF" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+ <path d="M67 65Q67 59 73 59H81Q87 59 87 65V73Q87 80 81 80H73Q67 80 67 73Z" fill="#FFBF40"/>
+ <path d="M73 68h8m-4-4v8" stroke="#AD5B35" stroke-width="2.5" stroke-linecap="round"/>
+ <path d="M43 89H91" stroke="#E2CBAE" stroke-width="4" stroke-linecap="round"/>
+ <path d="M43 95H72" stroke="#E2CBAE" stroke-width="3" stroke-linecap="round"/>
+</g>
+<path d="M12 78q5-5 9 2q-5 5-9-2M111 83q6-5 7 2q-4 4-7-2" fill="#B7CFFF"/>
+</svg>

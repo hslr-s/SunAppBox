@@ -1,0 +1,48 @@
+name: Release binaries
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: binary-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  draft:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: web/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - run: CGO_ENABLED=0 go test -mod=readonly ./...
+      - run: ./scripts/package.sh "$GITHUB_REF_NAME"
+      - name: Attach assets to the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if draft=$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft 2>/dev/null); then
+            if [[ "$draft" != true ]]; then
+              echo "Refusing to modify a published release."
+              exit 1
+            fi
+            gh release upload "$GITHUB_REF_NAME" dist-release/*.zip dist-release/SHA256SUMS-*.txt --clobber
+          else
+            flags=()
+            [[ "$GITHUB_REF_NAME" != *-* ]] || flags+=(--prerelease)
+            gh release create "$GITHUB_REF_NAME" dist-release/*.zip dist-release/SHA256SUMS-*.txt \
+              --verify-tag --draft --generate-notes "${flags[@]}"
+          fi

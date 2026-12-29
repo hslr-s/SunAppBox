@@ -1,0 +1,15 @@
+services:
+  appbox:
+    build: .
+    image: sun-appbox:local
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${APPBOX_PORT:-8300}:8300"
+    volumes:
+      - appbox-data:/data
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+volumes:
+  appbox-data:

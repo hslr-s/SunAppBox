@@ -1,0 +1,17 @@
+**
+!go.mod
+!go.sum
+!LICENSE
+!TRADEMARKS.md
+!cmd/
+!cmd/**
+!internal/
+!internal/**
+!web/
+!web/**
+web/node_modules
+web/dist
+web/tests
+**/.DS_Store
+**/.env
+**/.env.*
