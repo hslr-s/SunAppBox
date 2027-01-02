@@ -51,7 +51,7 @@ jobs:
     needs: draft
     permissions:
       contents: write
-    uses: SunAppBox/sunappbox-desktop/.github/workflows/package-release.yml@403d4a00a830e95c8b5da450de43d75c16f06882
+    uses: SunAppBox/sunappbox-desktop/.github/workflows/package-release.yml@6bab80be424c92f2e0297e48f96edb160b2ecb9e
     with:
       server_version: ${{ github.ref_name }}
       upload_to_backend_release: true
