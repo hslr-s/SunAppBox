@@ -176,7 +176,7 @@ docker compose ps
 
 ### CI 与发布
 
-- 桌面壳由 [SunAppBox Desktop](https://github.com/SunAppBox/sunappbox-desktop) 独立发布。主项目打包生成发行草稿后，自动复用最新稳定桌面壳组装 Windows、macOS、Linux 安装包并追加到同一草稿；审核全部附件后再发布。
+- 桌面壳由 [SunAppBox Desktop](https://github.com/SunAppBox/sunappbox-desktop) 独立发布。主项目打包生成发行草稿后，自动复用最新稳定桌面壳，组装 Windows EXE、macOS DMG、Linux DEB/AppImage（各 amd64、arm64）并追加到同一草稿。所有平台完成后合并为一份 `SHA256SUMS.txt`，移除中间校验清单；审核 14 个发行包和统一校验清单后再发布。
 - `ci.yml` 在 main 推送、面向 main 的拉取请求和手动运行时检查 Go、前端和 Docker 构建。
 - 推送合法版本标签（如 `v1.2.3` 或 `v1.2.3-rc.1`）后，`release.yml` 在同一个 job 打包并将 ZIP 与 SHA-256 校验文件上传到 GitHub Release 草稿。流程不占用 Actions 构建产物存储，草稿由维护者审核发布。
 - 发布该 GitHub Release 后，`docker-release.yml` 构建 Linux amd64/arm64 并推送同名版本标签到 `ghcr.io/<owner>/<repo>`。仓库须允许 Actions 写入 Releases 和 GHCR，现有同名 Package 须允许该仓库写入。使用 GitHub 自带的 `GITHUB_TOKEN`，镜像可见性由仓库或组织的 GHCR 设置决定。流程只推送版本标签。
