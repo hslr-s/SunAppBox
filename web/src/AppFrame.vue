@@ -58,41 +58,17 @@ onBeforeUnmount(() => {
   window.removeEventListener("message", receive);
   resetBridge();
 });
-// Keep top navigation blocked even in popups. HTTP LAN pages cannot rely on COOP.
-const trusted = (a: Card) =>
-  a.Kind === "online" && a.Compatible === true && a.TrustConfirmed === true;
 </script>
 <template>
   <p v-if="a.Kind === 'online' && !siteUrl(a.URL)">
     {{ t("invalidSite") }}
   </p>
-  <div
-    v-else-if="a.Kind === 'online' && a.Compatible && !a.TrustConfirmed"
-    class="trust-upgrade"
-  >
-    <p>{{ t("trustUpgrade") }}</p>
-    <p>{{ t("compatRisk") }}</p>
-  </div>
   <iframe
     v-else
     ref="frame"
     @load="resetBridge"
-    :credentialless="a.Kind === 'online' && !trusted(a) ? true : undefined"
     :title="a.Name"
-    :key="trusted(a) ? 'trusted' : a.CompatibleLocal ? 'downloads' : 'strict'"
-    :sandbox="
-      trusted(a)
-        ? 'allow-scripts allow-same-origin allow-forms allow-downloads allow-modals allow-popups'
-        : a.Kind === 'local' && a.CompatibleLocal ? 'allow-scripts allow-downloads' : 'allow-scripts'
-    "
-    referrerpolicy="no-referrer"
+    :key="a.ID + '|' + a.URL"
     :src="a.Kind === 'online' ? siteUrl(a.URL) : a.URL"
   ></iframe>
 </template>
-<style scoped>
-.trust-upgrade {
-  padding: 16px;
-  overflow: auto;
-  min-height: 0;
-}
-</style>

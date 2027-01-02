@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import Icon from "./Icon.vue";
-import { t } from "./locales";
+import { brandName, locale, t } from "./locales";
 import LanguagePicker from "./LanguagePicker.vue";
 import logo from "./assets/brand/A2-App-Desk.svg";
 import type DeskMenu from "./DeskMenu.vue";
@@ -9,19 +9,25 @@ import { computed, h, ref, watch } from "vue";
 import { NMenu, type MenuOption, NButton, NTooltip, NDropdown } from "naive-ui";
 import { collapsed, dark } from "./preferences";
 import type { Desk } from "./desks";
+import type { VersionInfo } from "./api/types";
 const props = defineProps<{
   manager?: InstanceType<typeof DeskMenu>;
   phone: boolean;
   total?: number;
   opened: number;
+  version?: VersionInfo;
 }>();
 defineEmits(["logout"]);
 const router = useRouter();
 const destinations = [
   { path: "/", icon: "library", label: "library" },
+  { path: "/store", icon: "store", label: "store" },
   { path: "/tokens", icon: "key", label: "apiTokens" },
   { path: "/settings", icon: "settings", label: "settings" },
 ] as const;
+const currentVersion = computed(() => props.version?.current === "devel" ? t("versionDevelopment") : props.version?.current || "—");
+const versionLabel = computed(() => t("versionCurrent") + " " + currentVersion.value +
+  (props.version?.updateAvailable ? " · " + t("versionUpdate") + " " + props.version.latest : ""));
 const expandedKeys = ref<string[]>(["desks"]);
 const context = ref<{ show: boolean; x: number; y: number; desk?: Desk }>({ show: false, x: 0, y: 0 });
 watch(
@@ -35,7 +41,7 @@ function contextOptions(d: Desk) {
   return [
     { key: "rename", label: t("rename"), icon: () => h(Icon, { name: "rename" }) },
     { key: "copyDesk", label: t("copyDesk"), icon: () => h(Icon, { name: "copyDesk" }) },
-    ...(d.ID === props.manager?.current?.ID ? [] : [{ key: "deleteDesk", label: t("deleteDesk"), icon: () => h(Icon, { name: "deleteDesk" }) }]),
+    ...(d.ID === props.manager?.current?.ID && d.ID > 0 ? [] : [{ key: "deleteDesk", label: t("deleteDesk"), icon: () => h(Icon, { name: "deleteDesk" }) }]),
   ];
 }
 function openContext(d: Desk, event: MouseEvent | KeyboardEvent) {
@@ -50,9 +56,15 @@ function openContext(d: Desk, event: MouseEvent | KeyboardEvent) {
     desk: d,
   };
 }
-function label(name: string, count?: number, dirty = false, countHint?: string, desk?: Desk) {
+function closeContext(event?: MouseEvent) {
+  if ((event?.target as Element | null)?.closest?.(".desk-context-button")) return;
+  context.value.show = false;
+}
+function label(name: string, count?: number, dirty = false, countHint?: string, desk?: Desk, create = false) {
   return () =>
     h("span", { class: "sidebar-label", title: name }, [
+      (desk || create) && h("i", { class: "sidebar-desk-icon-slot", "aria-hidden": "true" },
+        create ? [h(Icon, { name: "add", class: "sidebar-new-desk-icon" })] : []),
       h("span", name),
       dirty &&
         h("i", {
@@ -70,30 +82,37 @@ function label(name: string, count?: number, dirty = false, countHint?: string, 
         class: "desk-context-button",
         title: t("deskOptions"),
         "aria-label": t("deskOptions") + ": " + desk.Name,
-        onClick: (event: MouseEvent) => { event.stopPropagation(); openContext(desk, event); },
+        onClick: (event: MouseEvent) => {
+          event.stopPropagation();
+          if (context.value.show && context.value.desk?.ID === desk.ID) context.value.show = false;
+          else openContext(desk, event);
+        },
       }, () => h(Icon, { name: "more" })),
     ]);
 }
 const menu = computed<MenuOption[]>(() => {
   const manager = props.manager;
   const desks = manager?.list ?? [];
-  const children: MenuOption[] = (manager?.current ? desks : [undefined, ...desks]).map(
-    (d) => {
-      const active = d?.ID === manager?.current?.ID;
+  const children: MenuOption[] = desks.map((d) => {
+      const active = d.ID === manager?.current?.ID;
       return {
-        key: d ? "/desk/" + d.ID : "/workspace",
+        key: "/desk/" + d.ID,
         label: label(
-          d?.Name ?? t("draft"),
-          active ? props.opened : d?.Layout.IDs.length,
+          d.Name,
+          active ? props.opened : d.Layout.IDs.length,
           active && manager?.dirty,
-          t(active ? "activeDeskAppCount" : "savedDeskAppCount", { count: active ? props.opened : d?.Layout.IDs.length || 0 }),
+          t(active ? "activeDeskAppCount" : "savedDeskAppCount", { count: active ? props.opened : d.Layout.IDs.length || 0 }),
           d,
         ),
         disabled: !manager || manager.busy,
       };
     },
   );
-  children.push({ key: "desk:new", label: label(t("newDesk")), icon: () => h(Icon, { name: "add" }), disabled: !manager || manager.busy });
+  children.push({
+    key: "desk:new",
+    label: label(t("newDesk"), undefined, false, undefined, undefined, true),
+    disabled: !manager || manager.busy,
+  });
   return [
     {
       key: "/",
@@ -102,10 +121,11 @@ const menu = computed<MenuOption[]>(() => {
     },
     {
       key: "desks",
-      label: label(t("workspace"), desks.length, false, t("deskCount", { count: desks.length })),
+      label: t("workspace"),
       icon: () => h(Icon, { name: "grid" }),
       children,
     },
+    { key: "/store", label: t("store"), icon: () => h(Icon, { name: "store" }) },
     { key: "api-divider", type: "divider" as const },
     {
       key: "/tokens",
@@ -117,12 +137,12 @@ const menu = computed<MenuOption[]>(() => {
       label: t("settings"),
       icon: () => h(Icon, { name: "settings" }),
     },
+    { key: "/about", label: t("about"), icon: () => h(Icon, { name: "info" }) },
   ];
 });
 
 function select(key: string) {
   if (key === "desk:new") props.manager?.createDesk();
-  else if (key === "/workspace") props.manager?.select();
   else if (key.startsWith("/desk/")) {
     const desk = props.manager?.list.find((d) => "/desk/" + d.ID === key);
     if (desk) props.manager?.select(desk);
@@ -149,9 +169,7 @@ function nodeProps(option: MenuOption) {
         ? t("workspace")
         : key === "/"
           ? t("library")
-          : typeof option.label === "string"
-            ? option.label
-            : undefined,
+          : undefined,
     "data-nav": option.disabled ? undefined : key,
   };
 }
@@ -182,21 +200,31 @@ function activate(e: KeyboardEvent) {
 <template>
   <nav :class="{ compact: collapsed, phone }">
     <div class="brand">
-      <img :src="logo" alt="Sun-AppBox" /><strong v-if="!collapsed"
-        >Sun-AppBox</strong
-      >
+      <img
+        :src="logo"
+        :alt="collapsed ? brandName : ''"
+        :class="{ 'brand-logo-button': collapsed }"
+        :title="collapsed ? t('expand') : undefined"
+        :aria-label="collapsed ? t('expand') : undefined"
+        :role="collapsed ? 'button' : undefined"
+        :tabindex="collapsed ? 0 : undefined"
+        @click="collapsed && (collapsed = false)"
+        @keydown.enter.prevent="collapsed && (collapsed = false)"
+        @keydown.space.prevent="collapsed && (collapsed = false)"
+      />
+      <div v-if="!collapsed" class="brand-name">
+        <strong>SunAppBox</strong>
+        <span v-if="locale.startsWith('zh-')">光匣</span>
+      </div>
+      <NButton
+        class="fold"
+        quaternary
+        :aria-label="collapsed ? t('expand') : t('collapse')"
+        :title="collapsed ? t('expand') : t('collapse')"
+        @click="collapsed = !collapsed"
+        ><Icon class="symbol" :name="collapsed ? 'expand' : 'fold'"
+      /></NButton>
     </div>
-    <NButton
-      class="fold"
-      quaternary
-      :aria-label="collapsed ? t('expand') : t('collapse')"
-      :title="collapsed ? t('expand') : t('collapse')"
-      @click="collapsed = !collapsed"
-      ><Icon class="symbol" :name="collapsed ? 'expand' : 'fold'" /><span
-        v-if="!collapsed"
-        >{{ t("collapse") }}</span
-      ></NButton
-    >
     <div class="desktop" v-if="!phone" @keydown="activate" @contextmenu="showDeskContext">
       <NMenu
         v-model:expanded-keys="expandedKeys"
@@ -219,6 +247,7 @@ function activate(e: KeyboardEvent) {
       :y="context.y"
       :options="context.desk ? contextOptions(context.desk) : []"
       @update:show="context.show = $event"
+      @clickoutside="closeContext"
       @select="(key) => { const desk = context.desk; context.show = false; if (desk) manager?.contextAction(key, desk); }"
     />
     <template v-if="phone">
@@ -265,6 +294,15 @@ function activate(e: KeyboardEvent) {
         {{ dark ? t("light") : t("dark") }}
       </NTooltip>
     </div>
+    <a v-if="!phone && version?.updateAvailable" class="sidebar-version" :class="{ 'has-update': version.updateAvailable }"
+      :href="version.projectUrl" target="_blank" rel="noopener noreferrer" :aria-label="versionLabel" :title="versionLabel">
+      <Icon name="info" />
+      <span v-if="!collapsed">{{ currentVersion }}</span>
+    </a>
+    <RouterLink v-else-if="!phone" to="/about" class="sidebar-version" :aria-label="versionLabel" :title="versionLabel">
+      <Icon name="info" />
+      <span v-if="!collapsed">{{ currentVersion }}</span>
+    </RouterLink>
     <NButton
       class="action"
       quaternary
@@ -282,6 +320,15 @@ nav {
   --nav-inset: 10px;
   --nav-icon: 22px;
   --nav-gap: 10px;
+}
+:global(.sidebar-desk-icon-slot) {
+  display: grid;
+  place-items: center;
+  flex: 0 0 16px;
+}
+:global(.sidebar-new-desk-icon) {
+  width: 16px;
+  height: 16px;
 }
 :global(.sidebar-label) {
   display: flex;
@@ -322,6 +369,31 @@ nav {
 nav.phone {
   padding-bottom: calc(6px + env(safe-area-inset-bottom));
 }
+.sidebar-version {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 4px var(--nav-inset);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+.sidebar-version:hover { background: var(--soft); color: var(--accent); }
+.sidebar-version svg { flex: none; font-size: 18px; }
+.sidebar-version span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.compact .sidebar-version { justify-content: center; padding-inline: 0; }
+.sidebar-version.has-update::after {
+  content: "";
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #d84249;
+}
+.compact .sidebar-version.has-update::after { position: absolute; inset-block-start: 5px; inset-inline-end: 5px; }
+[data-theme="dark"] .sidebar-version.has-update::after { background: #ff777d; }
 .phone .destination {
   display: grid;
   justify-items: center;
@@ -361,17 +433,38 @@ nav.phone {
     min-height: 90px;
     overflow: auto;
   }
-  .fold {
-    height: 42px;
-    font-size: 13px;
-  }
-  nav:not(.compact) :is(.fold, .action, .brand, .preferences) {
+  nav:not(.compact) :is(.action, .brand, .preferences) {
     justify-content: flex-start;
     padding-inline: var(--nav-inset) 0;
   }
   .brand {
-    gap: var(--nav-gap);
+    width: 100%;
+    gap: 6px;
+    padding-inline: var(--nav-inset);
   }
+  .brand img { flex-shrink: 0; }
+  nav .brand .fold {
+    height: 26px;
+    width: 26px;
+    min-width: 26px;
+    margin-left: auto;
+    padding: 0;
+    border-radius: 6px;
+    color: var(--muted);
+  }
+  nav .brand .fold:hover { background: var(--soft); color: var(--accent); }
+  nav .brand .fold .symbol { width: 18px; height: 18px; font-size: 18px; }
+  .brand-name {
+    margin-left: 4px;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    text-align: left;
+    line-height: 1.15;
+    white-space: nowrap;
+  }
+  .brand .brand-name strong { font-size: 18px; font-weight: 700; }
+  .brand-name span { margin-top: 2px; font-size: 12px; color: var(--muted); }
   nav:not(.compact) .brand img {
     width: 32px;
     height: 32px;
@@ -403,4 +496,25 @@ nav.phone {
     width: 100%;
   }
 }
+.compact .brand {
+  width: 100%;
+  justify-content: space-between;
+  gap: 0;
+  padding: 0;
+}
+.compact .brand img {
+  width: 26px;
+  height: 26px;
+}
+nav.compact .brand .fold {
+  margin-left: 0;
+  width: 26px;
+  min-width: 26px;
+  height: 26px;
+  padding: 0;
+}
+.compact .brand .fold .symbol { width: 16px; height: 16px; font-size: 16px; }
+.brand-logo-button { cursor: pointer; border-radius: 6px; }
+.brand-logo-button:hover { opacity: 0.85; }
+.brand-logo-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 </style>

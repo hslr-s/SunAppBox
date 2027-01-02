@@ -1,10 +1,16 @@
+# The container runs with --config-dir /data. On first start it generates
+# /data/config.yaml and /data/config.example.yaml from the embedded template
+# (address 0.0.0.0:8300, dataDir /data, webDir /app/web/dist) without
+# overwriting existing files. Edit /data/config.yaml in the appbox-data volume
+# (or mount your own YAML) and restart. Keep the container port in sync with
+# server.address if you change it.
 services:
   appbox:
     build: .
     image: sun-appbox:local
     restart: unless-stopped
     ports:
-      - "127.0.0.1:${APPBOX_PORT:-8300}:8300"
+      - "${APPBOX_BIND:-0.0.0.0}:${APPBOX_PORT:-8300}:8300"
     volumes:
       - appbox-data:/data
     security_opt:

@@ -25,6 +25,24 @@ const (
 	Upload    = 64 << 20
 )
 
+// Limits holds application package size limits in bytes.
+type Limits struct {
+	Upload int64
+	File   int64
+	Total  int64
+}
+
+// DefaultLimits matches the built-in defaults when no override is supplied.
+var DefaultLimits = Limits{Upload: Upload, File: FileLimit, Total: Total}
+
+// LimitsOf returns the supplied limits or the built-in defaults when unset.
+func LimitsOf(override ...Limits) Limits {
+	if len(override) > 0 && override[0].Upload > 0 && override[0].File > 0 && override[0].Total > 0 {
+		return override[0]
+	}
+	return DefaultLimits
+}
+
 type ImportError struct{ Code, Message string }
 
 func (e *ImportError) Error() string { return e.Message }
@@ -36,6 +54,7 @@ type Bundle struct {
 	Entries        []string
 	Default        string
 	Warning        bool
+	limits         Limits
 	size           int64
 	seen           map[string]bool
 	hashes         map[string][32]byte
@@ -66,14 +85,14 @@ func (b *Bundle) add(p string, r io.Reader, dir bool) error {
 		return &ImportError{"path", "文件路径冲突"}
 	}
 	hash := sha256.New()
-	n, err := io.Copy(io.MultiWriter(f, hash), io.LimitReader(r, min(FileLimit, Total-b.size)+1))
+	n, err := io.Copy(io.MultiWriter(f, hash), io.LimitReader(r, min(b.limits.File, b.limits.Total-b.size)+1))
 	closeErr := f.Close()
 	b.size += n
 	if err != nil || closeErr != nil {
 		return &ImportError{"storage", "文件损坏或写入失败"}
 	}
-	if n > FileLimit || b.size > Total {
-		return &ImportError{"size", "单文件限 32 MiB，解压后总计限 128 MiB"}
+	if n > b.limits.File || b.size > b.limits.Total {
+		return &ImportError{"size", fmt.Sprintf("单文件限 %d MiB，解压后总计限 %d MiB", b.limits.File>>20, b.limits.Total>>20)}
 	}
 	var sum [32]byte
 	copy(sum[:], hash.Sum(nil))
@@ -117,7 +136,7 @@ func (b *Bundle) unzip(part io.Reader) error {
 	}
 	for _, item := range z.File {
 		dir := item.FileInfo().IsDir()
-		if item.Flags&1 != 0 || item.Mode()&os.ModeSymlink != 0 || (!dir && !item.Mode().IsRegular()) || item.UncompressedSize64 > FileLimit || item.UncompressedSize64 > 200*item.CompressedSize64 || dir && item.UncompressedSize64 != 0 {
+		if item.Flags&1 != 0 || item.Mode()&os.ModeSymlink != 0 || (!dir && !item.Mode().IsRegular()) || item.UncompressedSize64 > uint64(b.limits.File) || item.UncompressedSize64 > 200*item.CompressedSize64 || dir && item.UncompressedSize64 != 0 {
 			return &ImportError{"unsafeZip", "ZIP 存在加密、链接、特殊文件或大小及压缩比超限"}
 		}
 		rd, err := item.Open()
@@ -134,8 +153,8 @@ func (b *Bundle) unzip(part io.Reader) error {
 }
 
 // NewBundle allocates an import working directory and its validation state.
-func NewBundle(root string) *Bundle {
-	return &Bundle{Root: root, seen: map[string]bool{}, hashes: map[string][32]byte{}}
+func NewBundle(root string, limits ...Limits) *Bundle {
+	return &Bundle{Root: root, limits: LimitsOf(limits...), seen: map[string]bool{}, hashes: map[string][32]byte{}}
 }
 
 // AddFile stores one relative path with the same validation as folder uploads.
@@ -177,15 +196,15 @@ func (b *Bundle) Finish() error {
 
 // Read consumes one multipart stream. File names are carried as encoded field
 // names because multipart file names can lose parent directories.
-func Read(root, mode string, m *multipart.Reader) (*Bundle, error) {
-	b := NewBundle(root)
+func Read(root, mode string, m *multipart.Reader, limits ...Limits) (*Bundle, error) {
+	b := NewBundle(root, LimitsOf(limits...))
 	for i := 0; ; i++ {
 		part, err := m.NextPart()
 		if err == io.EOF {
 			break
 		}
 		if err != nil || i > 0 && mode != "folder" {
-			return nil, &ImportError{"format", "上传格式无效或超过 64 MiB"}
+			return nil, &ImportError{"format", fmt.Sprintf("上传格式无效或超过 %d MiB", b.limits.Upload>>20)}
 		}
 		p, err := url.PathUnescape(part.FormName())
 		if err != nil || !utf8.ValidString(p) {

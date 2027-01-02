@@ -7,6 +7,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"golang.org/x/crypto/bcrypt"
 	"net/http"
+	"sun-appbox/internal/config"
 	"sun-appbox/internal/model"
 
 	"strings"
@@ -33,6 +34,8 @@ type host struct {
 	relaying  chan struct{}
 	embed     *embedState
 	api       *openapiState
+	community *communityStore
+	cfg       config.Config
 }
 
 func token() string {
@@ -44,6 +47,16 @@ func token() string {
 }
 func fail(c *gin.Context, status int, code, msg string) {
 	c.AbortWithStatusJSON(status, gin.H{"error": msg, "code": code})
+}
+
+func setSessionCookie(c *gin.Context, sid string, maxAge int) {
+	// SameSite=Strict still sends cookies on same-site LAN embedding (same IP or
+	// hostname, different port) and on same-origin API calls from inside an
+	// embedded AppBox. Do not relax it to Lax/None for cross-site HTTP framing:
+	// Lax does not send cookies in third-party iframes, and None requires Secure
+	// and would weaken CSRF protection without bypassing browser restrictions.
+	c.SetSameSite(http.SameSiteStrictMode)
+	c.SetCookie("appbox", sid, maxAge, "/api", "", requestScheme(c.Request) == "https", true)
 }
 
 // The database is authoritative. Only per-app runtime keys are process-local.
@@ -139,16 +152,18 @@ func (h *host) login(c *gin.Context) {
 		}
 	}
 	h.sessions[tokenHash(sid)] = s
-	// SameSite=Strict still sends cookies on same-site LAN embedding (same IP or
-	// hostname, different port) and on same-origin API calls from inside an
-	// embedded AppBox. Do not relax it to Lax/None for cross-site HTTP framing:
-	// Lax does not send cookies in third-party iframes, and None requires Secure
-	// and would weaken CSRF protection without bypassing browser restrictions.
-	c.SetSameSite(http.SameSiteStrictMode)
-	c.SetCookie("appbox", sid, int(sessionTTL.Seconds()), "/api", "", c.Request.TLS != nil, true)
+	setSessionCookie(c, sid, int(h.db.ttl.Seconds()))
 	c.JSON(200, gin.H{"csrf": s.csrf})
 }
 func (h *host) protect(c *gin.Context) {
+	h.authorize(c, true)
+}
+
+func (h *host) protectWithoutRenewal(c *gin.Context) {
+	h.authorize(c, false)
+}
+
+func (h *host) authorize(c *gin.Context, renew bool) {
 	h.Lock()
 	defer h.Unlock()
 	s, err := h.current(c)
@@ -164,6 +179,24 @@ func (h *host) protect(c *gin.Context) {
 		fail(c, 403, "forbidden", "请求验证失败")
 		return
 	}
+	if renew {
+		sid, _ := c.Cookie("appbox")
+		hash := tokenHash(sid)
+		expires, err := h.db.renew(hash, s.expires.Unix(), time.Now())
+		if err != nil {
+			dbFailure(c)
+			return
+		}
+		if expires == 0 {
+			delete(h.sessions, hash)
+			fail(c, 401, "expired", "请重新登录")
+			return
+		}
+		if expires != s.expires.Unix() {
+			s.expires = time.Unix(expires, 0)
+			setSessionCookie(c, sid, int(h.db.ttl.Seconds()))
+		}
+	}
 	c.Set("session", s)
 }
 func (h *host) logout(c *gin.Context) {
@@ -176,7 +209,6 @@ func (h *host) logout(c *gin.Context) {
 		return
 	}
 	delete(h.sessions, hash)
-	c.SetSameSite(http.SameSiteStrictMode)
-	c.SetCookie("appbox", "", -1, "/api", "", c.Request.TLS != nil, true)
+	setSessionCookie(c, "", -1)
 	c.Status(204)
 }

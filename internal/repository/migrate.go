@@ -26,6 +26,14 @@ func (d *Database) migrate(root string) error {
 		func(tx *gorm.DB) error { return tx.Exec(sqliteV3).Error },
 		migratePackages,
 		func(tx *gorm.DB) error { return tx.Migrator().AddColumn(&model.App{}, "NetworkPolicy") },
+		func(tx *gorm.DB) error { return tx.Exec(footerSchema).Error },
+		func(tx *gorm.DB) error {
+			if tx.Migrator().HasColumn(&model.App{}, "FramePermissions") {
+				return nil
+			}
+			return tx.Migrator().AddColumn(&model.App{}, "FramePermissions")
+		},
+		func(tx *gorm.DB) error { return tx.Exec(panelSchema).Error },
 	}
 	return d.orm.Transaction(func(tx *gorm.DB) error {
 		if e := tx.Exec("CREATE TABLE IF NOT EXISTS schema_migrations(version INTEGER PRIMARY KEY)").Error; e != nil {

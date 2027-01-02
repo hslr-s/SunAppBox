@@ -5,12 +5,13 @@ type Admin struct {
 	User, Hash string
 }
 type App struct {
-	NetworkPolicy   string  `gorm:"type:text" json:",omitempty"`
-	AppID           *string `gorm:"column:app_id" json:",omitempty"`
-	Version         string  `json:",omitempty"`
-	PackageSource   string  `json:",omitempty"`
-	Revision        string  `json:",omitempty"`
-	CompatibleLocal bool    `json:",omitempty"`
+	FramePermissions *string `gorm:"type:text" json:"-"`
+	NetworkPolicy    string  `gorm:"type:text" json:",omitempty"`
+	AppID            *string `gorm:"column:app_id" json:",omitempty"`
+	Version          string  `json:",omitempty"`
+	PackageSource    string  `json:",omitempty"`
+	Revision         string  `json:",omitempty"`
+	CompatibleLocal  bool    `json:",omitempty"`
 
 	AddedOrder     int64 `json:",omitempty"`
 	ID             string

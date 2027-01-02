@@ -76,6 +76,21 @@ func TestPackageUpdateHTTP(t *testing.T) {
 	}
 	route := "/api/apps/" + app.ID + "/package?mode=zip"
 	require(send(route, first, true), 409)
+	future := zipBody(t, map[string]string{
+		"index.html": "<p>future</p>",
+		"app.json":   `{"appJsonVersion":"2.0","version":"1.1.0","author":"tester","appId":"tester.sample","future":true}`,
+	})
+	for _, path := range []string{"/api/apps?mode=zip", route, route + "&confirm=true"} {
+		w := send(path, future, true)
+		require(w, 422)
+		if !strings.Contains(w.Body.String(), "unsupportedManifestVersion") {
+			t.Fatal(w.Body.String())
+		}
+	}
+	if got := serve(oldURL).Body.String(); !strings.Contains(got, "old") {
+		t.Fatal(got)
+	}
+
 	second := archive("1.1.0", "<p>new</p>")
 	require(send(route, second, false), 403)
 	p := send(route, second, true)

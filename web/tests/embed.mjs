@@ -1,3 +1,4 @@
+import { openFromLibrary } from "./library-open.mjs";
 // Run from web after building ../bin/sun-appbox and dist.
 // Simulates a Sun-Panel style popup embedding AppBox from another port on the
 // same LAN IP, plus an unauthorized origin on the same IP.
@@ -209,14 +210,14 @@ try {
 
   // Open the installed local app from the library inside the embedded AppBox.
   await box.getByText("Inner", { exact: true }).first().waitFor();
-  await box.getByRole("button", { name: "在工作台打开", exact: true }).first().click();
+  await openFromLibrary(box, box.locator(".app-card").first());
   await box.frameLocator('iframe[src*="/run/"]').getByText("hello from inner app").waitFor();
   const run = allowedNet.responses.find((r) => r.url.includes("/run/"));
   assert(run, "no /run response observed");
   assert.equal(hdr(run, "X-Frame-Options"), undefined, "inner XFO omitted");
   assert(
-    hdr(run, "Content-Security-Policy").includes("sandbox allow-scripts;"),
-    "inner sandbox preserved",
+    !hdr(run, "Content-Security-Policy").includes("sandbox"),
+    "inner sandbox removed",
   );
   assert(
     hdr(run, "Content-Security-Policy").includes(

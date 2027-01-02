@@ -2,7 +2,6 @@ package server
 
 import (
 	"crypto/subtle"
-	"net/http"
 	"strings"
 	"time"
 
@@ -83,7 +82,6 @@ func (h *host) updateAccount(c *gin.Context) {
 	}
 	h.account = next
 	clear(h.sessions)
-	c.SetSameSite(http.SameSiteStrictMode)
-	c.SetCookie("appbox", "", -1, "/api", "", c.Request.TLS != nil, true)
+	setSessionCookie(c, "", -1)
 	c.Status(204)
 }

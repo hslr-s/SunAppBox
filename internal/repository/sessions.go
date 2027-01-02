@@ -26,6 +26,15 @@ func (d *Database) Revoke(hash []byte) error {
 	return d.orm.Where("token_hash=?", hash).Delete(&model.Session{}).Error
 }
 
+// Renew extends a live session's expiry. The condition prevents a concurrently
+// revoked or expired session from being revived.
+func (d *Database) Renew(hash []byte, now, expiresAt int64) (bool, error) {
+	result := d.orm.Model(&model.Session{}).
+		Where("token_hash=? AND expires_at>?", hash, now).
+		Update("expires_at", expiresAt)
+	return result.RowsAffected == 1, result.Error
+}
+
 func (d *Database) UpdateAdminAndRevoke(previous, next model.Admin) error {
 	return d.orm.Transaction(func(tx *gorm.DB) error {
 		result := tx.Model(&model.Admin{}).Where("id = ? AND hash = ?", previous.ID, previous.Hash).

@@ -16,7 +16,7 @@ export function useViewer(apps: Ref<Card[]>, logged: Ref<boolean>) {
   const libraryView = computed(() => phone.value || route.path === "/");
   const settingsView = computed(() => route.path === "/settings");
   const apiView = computed(() => route.path === "/tokens");
-  const pageView = computed(() => settingsView.value || apiView.value);
+  const pageView = computed(() => settingsView.value || apiView.value || route.path === "/store" || route.path === "/about");
   const viewing = computed(
     () => route.query.view || (phone.value && windowId.value),
   );
@@ -24,8 +24,8 @@ export function useViewer(apps: Ref<Card[]>, logged: Ref<boolean>) {
     apps.value.find((a) => a.ID === viewing.value),
   );
   function leaveViewer() {
-    if (history.state?.fromLibrary && history.state.back) router.back();
-    else router.replace("/");
+    // An iframe can add entries to the tab history after the viewer opens.
+    void router.replace({ path: "/", query: {}, hash: "" });
   }
   function escapeViewer(e: KeyboardEvent) {
     if (e.key === "Escape" && viewing.value && logged.value) leaveViewer();

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref } from "vue";
 import { NButton, NForm, NFormItem, NInput } from "naive-ui";
-import { t } from "../locales";
+import { brandName, t } from "../locales";
 import LanguagePicker from "../LanguagePicker.vue";
 import logo from "../assets/brand/A2-App-Desk.svg";
 const props = defineProps<{ setup: boolean; busy: boolean }>();
@@ -26,7 +26,7 @@ function submit() {
 <template>
   <NForm class="login panel" @submit.prevent="submit">
     <div class="login-brand">
-      <img :src="logo" alt="Sun-AppBox" /><LanguagePicker />
+      <img :src="logo"  :alt="brandName" /><LanguagePicker />
     </div>
     <h1>{{ setup ? t("setup") : t("signIn") }}</h1>
     <p>

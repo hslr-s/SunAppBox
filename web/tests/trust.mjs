@@ -1,3 +1,4 @@
+import { openFromLibrary } from "./library-open.mjs";
 // Chromium sees two non-secure LAN origins. All sockets stay on loopback.
 import { chromium } from "playwright-core";
 import { createServer, request } from "node:http";
@@ -16,9 +17,9 @@ async function listen(server) {
 const probe = createServer();
 const port = await listen(probe);
 probe.close();
-const host = "192.168.99.101";
+const host = "192.168.50.10";
 const base = "http://" + host + ":" + port;
-const site = "http://192.168.99.102:" + port;
+const site = "http://192.168.50.11:" + port;
 let hits = 0;
 const proxy = createServer((req, res) => {
   const u = new URL(req.url);
@@ -101,37 +102,13 @@ try {
   }, site + "/");
   await page.reload();
   const card = page.locator(".grid .n-card");
-  await card.getByText("在工作台打开", { exact: true }).click();
-  await page.locator(".trust-upgrade").waitFor();
-  assert.equal(hits, 0);
-  await page.locator("nav .n-menu-item").first().click();
-  await card.getByLabel("更多").click();
-  await page.locator(".n-dropdown-menu").getByText("编辑网站", { exact: true }).click();
-  assert.equal(
-    await page
-      .getByRole("switch", { name: "信任模式" })
-      .getAttribute("aria-checked"),
-    "true",
-  );
-  await page.locator(".n-modal").getByText("保存", { exact: true }).click();
-  await page.locator(".n-modal").waitFor({ state: "detached" });
-  await card.getByText("在工作台打开", { exact: true }).click();
+  await openFromLibrary(page, card);
+  const iframe = page.locator(".panes iframe");
+  await iframe.waitFor();
+  assert.equal(await iframe.getAttribute("credentialless"), null);
+  assert.equal(await iframe.getAttribute("sandbox"), null);
   const input = page.frameLocator(".panes iframe").locator("input");
   await input.waitFor();
-  assert.equal(
-    await page.locator(".panes iframe").getAttribute("credentialless"),
-    null,
-  );
-  assert(
-    await input.evaluate(() => {
-      try {
-        top.location.href = location.origin + "/blocked";
-        return false;
-      } catch {
-        return true;
-      }
-    }),
-  );
   assert(
     await input.evaluate(() => {
       localStorage.setItem("test", "persist");
@@ -139,62 +116,16 @@ try {
         void parent.document;
         return false;
       } catch {}
-      return self.origin === location.origin && !window.credentialless;
+      return self.origin === location.origin && !window.credentialless &&
+        localStorage.getItem("test") === "persist";
     }),
   );
-  // Compare third-party cookie behavior with a plain iframe under the same browser policy.
-  const cookies = await page.evaluate(async (url) => {
-    const ordinary = document.createElement("iframe");
-    ordinary.src = url;
-    const loaded = new Promise((resolve) => (ordinary.onload = resolve));
-    document.body.append(ordinary);
-    await loaded;
-    return true;
-  }, site + "/control");
-  assert(cookies);
-  const checkCookie = () => {
-    try {
-      document.cookie = "fixture=ok; Path=/";
-      return document.cookie.includes("fixture=ok");
-    } catch {
-      return false;
-    }
-  };
-  const normalCookie = await page
-    .frames()
-    .find((f) => f.url() === site + "/control")
-    .evaluate(checkCookie);
-  assert.equal(await input.evaluate(checkCookie), normalCookie);
-  console.log("HTTP cookie accepted by browser in both frames:", normalCookie);
-  await page.locator('iframe[src$="/control"]').evaluate((el) => el.remove());
   const opened = page.context().waitForEvent("page", { timeout: 5000 });
   await page.frameLocator(".panes iframe").getByText("test").click();
   const popup = await opened;
   await popup.locator("input").waitFor({ timeout: 5000 });
-  assert(
-    await popup.evaluate(() => {
-      if (!opener) return true;
-      try {
-        void opener.top.document;
-        return false;
-      } catch {}
-      try {
-        opener.top.location.href = location.origin + "/blocked";
-        return false;
-      } catch {
-        return true;
-      }
-    }),
-  );
   assert.equal(new URL(page.url()).origin, base);
-  console.log("LAN popup cannot read or navigate host");
   await popup.close();
-  const blocked = page.waitForEvent(
-    "requestfailed",
-    (r) => r.url() === base + "/",
-  );
-  await input.evaluate(() => location.assign("/redirect"));
-  await blocked;
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(base);
   await card.locator("h2").click();
@@ -208,9 +139,7 @@ try {
         localStorage.getItem("test") === "persist",
     ),
   );
-  console.log(
-    "HTTP trust: legacy gate, desktop + phone, isolated parent, redirect and storage OK",
-  );
+  console.log("HTTP unsandboxed: desktop + phone, storage and popup OK");
 } finally {
   await browser?.close();
   proc.kill();

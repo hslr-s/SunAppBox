@@ -47,10 +47,10 @@ export default defineConfig({
     cors: false,
     proxy: {
       "^/run/": {
-        target: process.env.APPBOX_API || "http://127.0.0.1:8080",
+        target: process.env.APPBOX_API || "http://127.0.0.1:8300",
         changeOrigin: false,
       },
-      "^/api/": process.env.APPBOX_API || "http://127.0.0.1:8080",
+      "^/api/": process.env.APPBOX_API || "http://127.0.0.1:8300",
     },
   },
 });

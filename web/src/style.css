@@ -11,6 +11,8 @@
   --muted: #545970;
   --line: #e2cbae;
   --inverse: white;
+  --library-local-label: #276445;
+  --library-online-label: #934c18;
 }
 :root[data-theme="dark"] {
   --bg: #151819;
@@ -25,6 +27,8 @@
   --muted: #bac7c0;
   --line: #42494a;
   --inverse: #111932;
+  --library-local-label: #9bd7ad;
+  --library-online-label: #f5bf85;
 }
 * {
   box-sizing: border-box;
@@ -721,21 +725,52 @@ nav .fold {
 .viewer-tools {
   display: flex;
   align-items: center;
-  gap: 8px;
+  min-height: 44px;
+  padding-inline: 8px;
+  gap: 10px;
   border-bottom: 1px solid var(--line);
 }
-.viewer-tools strong {
-  margin: 0;
-  font-size: 16px;
+.viewer-divider {
+  flex: none;
+  width: 1px;
+  height: 20px;
+  background: var(--line);
+}
+.viewer-title {
+  min-width: 0;
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 500;
   flex: 1;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 .viewer-tools .n-button {
+  height: 32px;
+  flex: none;
+}
+.viewer-tools .viewer-external {
+  width: 32px;
+  padding: 0;
+  font-size: 18px;
+}
+.viewer-tools .viewer-library {
+  width: auto;
+  flex: none;
+  height: 32px;
+  padding-inline: 10px;
+  font-size: 13px;
+}
+.viewer-tools-phone .n-button {
   width: 44px;
   height: 44px;
-  font-size: 22px;
+  padding-inline: 0;
+  font-size: 18px;
+}
+.viewer-tools-phone .n-button :is(.n-button__border, .n-button__state-border) {
+  inset-block: 6px;
+  inset-inline: 6px;
 }
 .viewer iframe {
   min-width: 0;
@@ -819,6 +854,40 @@ nav .fold {
   margin: clamp(24px, 6vh, 60px) auto 16px;
   text-align: center;
 }
-.start-empty svg {
+.start-empty .n-empty__icon svg {
   color: var(--accent);
+}
+
+.custom-footer {
+  justify-content: center;
+  margin-top: 20px;
+  padding: 3px 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.35;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.custom-footer a {
+  padding: 0;
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.compact-main:has(> .custom-footer) {
+  display: flex;
+  flex-direction: column;
+}
+.compact-main:has(> .custom-footer) > .workspace {
+  height: auto;
+  flex: 1;
+  min-height: 0;
+}
+.compact-main > .custom-footer {
+  display: block;
+  flex: none;
+  margin-top: 3px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }

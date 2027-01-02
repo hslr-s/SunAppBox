@@ -284,10 +284,13 @@ curl --fail-with-body -H "Authorization: Bearer $APPBOX_API_TOKEN" \
 | 409 | `APP_ID_CONFLICT` / `VERSION_CONFLICT` / `PACKAGE_CHANGED` | 逻辑 ID 冲突、新版版本过低、包或当前版本已变化；重新查询并预检 |
 | 413 | `LIMIT_EXCEEDED` | 请求、文件、解压量超限；减小体积后换键 |
 | 415 | `UNSUPPORTED_MEDIA` | `Content-Type` 或文件格式不支持；更正后换键 |
+| 422 | `UNSUPPORTED_MANIFEST_VERSION` | 应用包协议大版本高于当前光匣支持值；升级光匣后再安装或更新 |
 | 422 | `INVALID_ENTRY` / `ENTRY_REQUIRED` / `INVALID_ARCHIVE` / `INVALID_URL` / `INVALID_ICON` / `INVALID_FIELD` | 输入校验失败；按 `reason` 修正后换键 |
 | 429 | `RATE_LIMITED` | 触发每分钟限额或并发上限；按 `Retry-After` 等待 |
 | 500 | `INTERNAL` | 内部错误；保留 `Request-Id` 反馈 |
 | 503 | `UNAVAILABLE` | 外部入口未开放、存储不可用或目录清理失败；按 `Retry-After` 等待或检查环境配置 |
+
+安装、更新预检和提交可返回 `warnings: ["NEWER_MANIFEST_MINOR"]`，表示应用使用兼容的较新协议小版本。此警告不阻止操作。
 
 ## 9. AI 调用流程示例
 

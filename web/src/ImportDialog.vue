@@ -25,6 +25,20 @@ const localCompatible = ref(false);
 const trusted = ref(site?.Compatible === true);
 const iconID = ref(site?.IconID || "");
 const confirming = ref(false);
+type EmbeddingCheck = { status: "blocked" | "likely_allowed" | "unknown"; reason?: string };
+const probe = ref<{ url: string; result: EmbeddingCheck; accepted: boolean }>();
+const embedWarning = ref(false);
+function advanceWebsite(url: string) {
+  if (!name.value.trim()) name.value = new URL(url).hostname.slice(0, 64);
+  error.value = "";
+  step.value = 2;
+}
+function acceptBlockedSite() {
+  embedWarning.value = false;
+  if (!probe.value || siteUrl(website.value.trim()) !== probe.value.url) return;
+  probe.value.accepted = true;
+  advanceWebsite(probe.value.url);
+}
 function confirmSite(enable: boolean) {
   confirming.value = false;
   trusted.value = enable;
@@ -110,7 +124,7 @@ async function uploadIcon(event: Event) {
   }
 }
 async function submit(confirmed = false) {
-  if (reading.value || busy.value) return;
+  if (reading.value || busy.value || embedWarning.value) return;
   if (online.value) {
     const Website = siteUrl(website.value.trim());
     if (!Website) {
@@ -118,9 +132,21 @@ async function submit(confirmed = false) {
       return;
     }
     if (step.value === 1) {
-      if (!name.value.trim()) name.value = new URL(Website).hostname.slice(0, 64);
-      error.value = "";
-      step.value = 2;
+      if (probe.value?.url !== Website) {
+        busy.value = true;
+        let result: EmbeddingCheck;
+        try {
+          result = await request<EmbeddingCheck>("sites/preflight", "POST", { url: Website }) ?? { status: "unknown" };
+        } catch {
+          result = { status: "unknown" };
+        } finally {
+          busy.value = false;
+        }
+        if (!online.value || siteUrl(website.value.trim()) !== Website) return;
+        probe.value = { url: Website, result, accepted: false };
+      }
+      if (probe.value.result.status === "blocked" && !probe.value.accepted) embedWarning.value = true;
+      else advanceWebsite(Website);
       return;
     }
     if (!trusted.value && !confirmed) {
@@ -348,12 +374,16 @@ async function submit(confirmed = false) {
         /></NFormItem>
         </div>
         <template v-if="online && !site && step === 2">
+          <p v-if="probe?.result.status === 'unknown'" role="status">{{ t("embedProbeUnknown") }}</p>
           <NFormItem :label="t('compat')" label-placement="left">
             <NSwitch v-model:value="trusted" :aria-label="t('compat')" />
           </NFormItem>
           <NAlert v-if="trusted" type="warning">{{ t("compatRisk") }}</NAlert>
           <NAlert v-else type="info">{{ t("siteHint") }}</NAlert>
         </template>
+        <NAlert v-if="preview?.warnings?.includes('NEWER_MANIFEST_MINOR')" type="warning">
+          {{ t("newerManifestMinor") }}
+        </NAlert>
         <NAlert v-if="preview?.warning" type="warning">{{ t("paths") }}</NAlert>
         <NAlert v-if="error" type="error">
           {{ errorText(error) }}
@@ -380,6 +410,16 @@ async function submit(confirmed = false) {
       </fieldset></NForm
     ></NModal
   >
+  <NModal v-model:show="embedWarning" preset="dialog" type="warning"
+    :title="t('embedProbeBlocked')" style="width: min(440px, 94vw)">
+    <p>{{ probe?.result.reason === "csp" ? "CSP: frame-ancestors" :
+      probe?.result.reason === "deny" ? "X-Frame-Options: DENY" : "X-Frame-Options: SAMEORIGIN" }}</p>
+    <p>{{ t("embedProbeExternal") }}</p>
+    <template #action>
+      <NButton @click="embedWarning = false">{{ t("cancel") }}</NButton>
+      <NButton type="primary" @click="acceptBlockedSite">{{ t("compatContinue") }}</NButton>
+    </template>
+  </NModal>
   <NModal
     v-model:show="confirming"
     preset="dialog"

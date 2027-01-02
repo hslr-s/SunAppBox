@@ -2,6 +2,7 @@ package repository
 
 import (
 	"os"
+	"reflect"
 	"strings"
 	"sun-appbox/internal/model"
 	"testing"
@@ -115,6 +116,85 @@ func TestStoreContract(t *testing.T) {
 					t.Fatal("version switch did not persist")
 				}
 			}
+			// Recreate the V5 schema, then verify a separate V5-to-V6 startup.
+			_, e = db.Exec("DROP TABLE footer_settings")
+			must(e)
+			if dialect == "mysql" {
+				_, e = db.Exec("UPDATE schema_migrations SET version=5")
+			} else {
+				_, e = db.Exec("DELETE FROM schema_migrations WHERE version>=6")
+			}
+			must(e)
+			must(db.Close())
+			db = open()
+			footer, e := db.Footer()
+			must(e)
+			if footer.Label != "" || footer.LinkURL != "" {
+				t.Fatal("expected an empty footer after migration")
+			}
+			must(db.SetFooter("旧值", ""))
+			must(db.SetFooter("站点🌞", "https://example.org/about"))
+			must(db.Close())
+			db = open()
+			footer, e = db.Footer()
+			must(e)
+			if footer.Label != "站点🌞" || footer.LinkURL != "https://example.org/about" {
+				t.Fatal("footer persistence", footer)
+			}
+
+			// Start from a V6 schema with an existing application and footer.
+			_, e = db.Exec("ALTER TABLE apps DROP COLUMN frame_permissions")
+			must(e)
+			if dialect == "mysql" {
+				_, e = db.Exec("UPDATE schema_migrations SET version=6")
+			} else {
+				_, e = db.Exec("DELETE FROM schema_migrations WHERE version>=7")
+			}
+			must(e)
+			must(db.Close())
+			db = open()
+			stored, e := db.Catalog()
+			must(e)
+			if stored[id].FramePermissions != nil {
+				t.Fatal("legacy app changed permissions")
+			}
+			explicit := "[]"
+			a = stored[id]
+			a.FramePermissions = &explicit
+			must(db.PutApp(a, true))
+			must(db.Close())
+			db = open()
+			stored, e = db.Catalog()
+			must(e)
+			if value := stored[id].FramePermissions; value == nil || *value != explicit {
+				t.Fatal("explicit all-off policy did not persist")
+			}
+
+			_, e = db.Exec("DROP TABLE panel_settings")
+			must(e)
+			if dialect == "mysql" {
+				_, e = db.Exec("UPDATE schema_migrations SET version=7")
+			} else {
+				_, e = db.Exec("DELETE FROM schema_migrations WHERE version=8")
+			}
+			must(e)
+			must(db.Close())
+			db = open()
+			panel, e := db.Panel()
+			must(e)
+			if panel.AccessToken != "" {
+				t.Fatal("unexpected migrated token")
+			}
+			panel = model.PanelSettings{InstallKey: "fixture-install", APIOrigin: "https://example.org", AccessToken: "fixture"}
+			must(db.SetPanel(panel))
+			must(db.Close())
+			db = open()
+			actualPanel, e := db.Panel()
+			must(e)
+			if actualPanel.InstallKey != panel.InstallKey || actualPanel.AccessToken != panel.AccessToken {
+				t.Fatal("panel configuration did not persist")
+			}
+
 			if dialect == "mysql" {
 				if x, e := Open(root, check); e == nil {
 					x.Close()
@@ -138,7 +218,7 @@ func TestStoreContract(t *testing.T) {
 			}
 			catalog, e := db.Catalog()
 			must(e)
-			if catalog[id] != a {
+			if !reflect.DeepEqual(catalog[id], a) {
 				t.Fatal("catalog roundtrip")
 			}
 			must(db.DeleteApp(id))

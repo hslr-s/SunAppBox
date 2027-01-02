@@ -9,6 +9,8 @@
 !internal/**
 !web/
 !web/**
+!scripts/
+!scripts/docker-entrypoint.sh
 web/node_modules
 web/dist
 web/tests

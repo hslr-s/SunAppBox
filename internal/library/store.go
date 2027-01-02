@@ -21,6 +21,10 @@ type Store struct {
 func OpenDatabase(root string) (*repository.Database, error) {
 	return repository.Open(root, validateApp)
 }
+
+func OpenDatabaseFile(root, dbPath string) (*repository.Database, error) {
+	return repository.OpenFile(root, dbPath, validateApp)
+}
 func OpenMySQL(root, dsn string) (*repository.Database, error) {
 	return repository.OpenMySQL(root, dsn, validateApp)
 }
@@ -79,6 +83,9 @@ func (s *Store) Install(b *Bundle, a App) (App, error) {
 	}
 	if s.HasAppID(*a.AppID) {
 		return App{}, &ImportError{"duplicateAppID", "应用 ID 已存在，请上传新版"}
+	}
+	if err := b.sanitizeManifest(); err != nil {
+		return App{}, err
 	}
 	if err := os.Rename(b.Root, s.Dir(a.ID)); err != nil {
 		return App{}, err

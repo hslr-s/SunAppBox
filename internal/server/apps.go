@@ -20,19 +20,20 @@ func (h *host) list(c *gin.Context) {
 	s := c.MustGet("session").(*session)
 	type card struct {
 		library.App
-		URL string
+		URL   string
+		Frame frameSettings
 	}
 	out := []card{}
 	for id, a := range h.store.Apps {
 		if a.Kind == "online" {
-			out = append(out, card{a, a.Website})
+			out = append(out, card{a, a.Website, framePolicy(a)})
 			continue
 		}
 		if s.keys[id] == "" {
 			s.keys[id] = token()
 		}
 		u := url.URL{Path: "/run/" + id + "/" + s.keys[id] + "/" + a.Entry}
-		out = append(out, card{a, u.String()})
+		out = append(out, card{a, u.String(), framePolicy(a)})
 	}
 	c.JSON(200, out)
 }
@@ -61,10 +62,10 @@ func (h *host) install(c *gin.Context) {
 		return
 	}
 	defer os.RemoveAll(dir)
-	b, err := library.Read(dir, c.Query("mode"), m)
+	b, err := library.Read(dir, c.Query("mode"), m, packageLimits(h.cfg))
 	if err != nil {
-		if detail, ok := err.(*library.ImportError); ok {
-			fail(c, 400, detail.Code, detail.Error())
+		if _, ok := err.(*library.ImportError); ok {
+			packageError(c, err)
 		} else {
 			fail(c, 400, "failed", "文件读取失败")
 		}
@@ -76,7 +77,7 @@ func (h *host) install(c *gin.Context) {
 		return
 	}
 	if a.Entry == "" {
-		c.JSON(200, gin.H{"entries": b.Entries, "suggested": b.Default, "warning": b.Warning, "manifest": b.Manifest, "digest": b.Digest(), "suggestedAppID": suggestAppID(a.Name, b.Default)})
+		c.JSON(200, gin.H{"entries": b.Entries, "suggested": b.Default, "warning": b.Warning, "warnings": b.ManifestWarnings(), "manifest": b.Manifest, "digest": b.Digest(), "suggestedAppID": suggestAppID(a.Name, b.Default)})
 		return
 	}
 	h.Lock()
@@ -123,7 +124,7 @@ func (h *host) install(c *gin.Context) {
 		packageError(c, err)
 		return
 	}
-	c.JSON(201, app)
+	c.JSON(201, installedPackageResource(app, b))
 }
 func (h *host) change(c *gin.Context) {
 	id := c.Param("id")
@@ -172,6 +173,11 @@ func (h *host) change(c *gin.Context) {
 			}
 			a.Compatible = in.Compatible
 			a.TrustConfirmed = in.Compatible && in.TrustConfirmed
+			if a.FramePermissions != nil && a.Website != in.Website {
+				empty := "[]"
+				a.FramePermissions = &empty
+				a.Compatible, a.TrustConfirmed = false, false
+			}
 			a.Website, a.Icon, a.Description = in.Website, in.Icon, in.Description
 		}
 		changed := a.Kind == "local" && in.CompatibleLocal != nil && a.CompatibleLocal != *in.CompatibleLocal
@@ -222,8 +228,7 @@ func (h *host) serve(c *gin.Context) {
 		}
 	}
 	app := h.store.Apps[id]
-	dest := c.GetHeader("Sec-Fetch-Dest")
-	if (dest == "iframe" && c.GetHeader("Sec-Fetch-Site") != "same-origin") || !allowed || !fs.ValidPath(p) || strings.ContainsAny(p, "\\:") || dest == "document" || dest == "serviceworker" || dest == "worker" || dest == "sharedworker" {
+	if !allowed || !fs.ValidPath(p) || strings.ContainsAny(p, "\\:") || c.GetHeader("Sec-Fetch-Dest") == "document" {
 		h.Unlock()
 		c.String(403, "禁止直接访问")
 		return
@@ -241,24 +246,13 @@ func (h *host) serve(c *gin.Context) {
 		c.Status(404)
 		return
 	}
-	scheme := "http"
-	if c.Request.TLS != nil {
-		scheme = "https"
-	}
-	base := scheme + "://" + c.Request.Host + "/run/" + id + "/" + key + "/"
 	// When AppBox itself is embedded, frame-ancestors and X-Frame-Options on
-	// inner apps must also accept the outer ancestor chain. Sec-Fetch-Site
-	// still requires same-origin for iframe requests, and the sandbox stays.
+	// inner apps must also accept the outer ancestor chain.
 	ancestors, xfo := h.embed.headers(true)
 	if xfo != "" {
 		c.Header("X-Frame-Options", xfo)
 	}
-	sandbox := "sandbox allow-scripts"
-	if app.CompatibleLocal {
-		sandbox += " allow-downloads"
-	}
-	c.Header("Content-Security-Policy", sandbox+"; default-src 'none'; script-src 'unsafe-inline' "+base+"; style-src 'unsafe-inline' "+base+"; img-src data: blob: "+base+"; media-src blob: "+base+"; font-src data: "+base+"; connect-src "+base+"; base-uri 'none'; form-action 'none'; worker-src 'none'; frame-ancestors "+ancestors)
-	c.Header("Referrer-Policy", "no-referrer")
+	c.Header("Content-Security-Policy", "frame-ancestors "+ancestors)
 	c.Header("Cache-Control", "no-store")
 	c.Header("X-Content-Type-Options", "nosniff")
 	c.Header("Access-Control-Allow-Origin", "null")
@@ -317,6 +311,8 @@ func packageError(c *gin.Context, err error) {
 	if errors.As(err, &detail) {
 		status := 400
 		switch detail.Code {
+		case library.UnsupportedManifestVersion:
+			status = 422
 		case "duplicateAppID", "appIDMismatch", "versionNotNewer":
 			status = 409
 		}
@@ -324,4 +320,11 @@ func packageError(c *gin.Context, err error) {
 		return
 	}
 	dbFailure(c)
+}
+
+func installedPackageResource(app library.App, b *library.Bundle) any {
+	return struct {
+		library.App
+		Warnings []string `json:"warnings,omitempty"`
+	}{app, b.ManifestWarnings()}
 }

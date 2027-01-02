@@ -138,8 +138,17 @@ func bootstrapMySQL(root string, pool *sql.DB) error {
 	if err != nil {
 		return mismatch
 	}
-	if version == 5 {
+	if version == 8 {
 		return nil
+	}
+	if version == 7 {
+		return migrateMySQLPanel(ctx, db, string(id))
+	}
+	if version == 6 {
+		return migrateMySQLFramePermissions(ctx, db, string(id))
+	}
+	if version == 5 {
+		return migrateMySQLFooter(ctx, db, string(id))
 	}
 	if version == 4 {
 		return migrateMySQLNetwork(ctx, db, string(id))
@@ -231,6 +240,42 @@ func migrateMySQLNetwork(ctx context.Context, db *sql.Conn, id string) error {
 			return err
 		}
 	}
-	_, err = db.ExecContext(ctx, "UPDATE schema_migrations SET version=5 WHERE store_id=?", id)
+	if _, err = db.ExecContext(ctx, "UPDATE schema_migrations SET version=5 WHERE store_id=?", id); err != nil {
+		return err
+	}
+	return migrateMySQLFooter(ctx, db, id)
+}
+
+func migrateMySQLFooter(ctx context.Context, db *sql.Conn, id string) error {
+	if _, err := db.ExecContext(ctx, footerSchema+" ENGINE=InnoDB DEFAULT CHARSET=utf8mb4"); err != nil {
+		return err
+	}
+	if _, err := db.ExecContext(ctx, "UPDATE schema_migrations SET version=6 WHERE store_id=?", id); err != nil {
+		return err
+	}
+	return migrateMySQLFramePermissions(ctx, db, id)
+}
+
+func migrateMySQLFramePermissions(ctx context.Context, db *sql.Conn, id string) error {
+	var count int
+	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='apps' AND column_name='frame_permissions'").Scan(&count); err != nil {
+		return err
+	}
+	if count == 0 {
+		if _, err := db.ExecContext(ctx, "ALTER TABLE apps ADD COLUMN frame_permissions TEXT NULL"); err != nil {
+			return err
+		}
+	}
+	if _, err := db.ExecContext(ctx, "UPDATE schema_migrations SET version=7 WHERE store_id=?", id); err != nil {
+		return err
+	}
+	return migrateMySQLPanel(ctx, db, id)
+}
+
+func migrateMySQLPanel(ctx context.Context, db *sql.Conn, id string) error {
+	if _, err := db.ExecContext(ctx, panelSchema+" ENGINE=InnoDB DEFAULT CHARSET=utf8mb4"); err != nil {
+		return err
+	}
+	_, err := db.ExecContext(ctx, "UPDATE schema_migrations SET version=8 WHERE store_id=?", id)
 	return err
 }

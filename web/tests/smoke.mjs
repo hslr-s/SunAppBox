@@ -1,3 +1,4 @@
+import { openFromLibrary } from "./library-open.mjs";
 import { desks } from "./desks.mjs";
 import { online } from "./online.mjs";
 import { dragBar, fourGrid } from "./split.mjs";
@@ -297,13 +298,13 @@ try {
   });
   execFileSync("zip", ["-qr", "build.zip", "site"], { cwd: data });
   await install("zip", "build.zip", "build");
-  await page
+  await openFromLibrary(page, page
     .locator(".grid .n-card")
-    .filter({ hasText: "build" })
-    .getByRole("button", { name: "在工作台打开", exact: true })
-    .click();
+    .filter({ hasText: "build" }));
+  await page.locator(".desk-name").getByText("工作台 1").waitFor();
+  assert.match(new URL(page.url()).pathname, /^\/desk\/-\d+$/);
   await page
-    .frameLocator('iframe[title="build"]')
+    .frameLocator('.panes article:not(.background-pane) iframe[title="build"]')
     .getByText("Vue build OK")
     .waitFor();
   console.log(
@@ -323,6 +324,9 @@ try {
   await stop();
   await start();
   await page.reload();
+  await page.locator(".desk-name").getByText("工作台 1").waitFor();
+  await page.locator('.panes article:not(.background-pane) iframe[title="build"]').waitFor();
+  assert.equal(await page.locator("nav .sidebar-label[title='工作台 1'] small").innerText(), "1");
   await page.locator("nav .n-menu-item").first().click();
   await page.getByRole("heading", { name: "build", exact: true }).waitFor();
   assert((await getSession()) === csrf, "CSRF changed after restart");
@@ -366,11 +370,12 @@ try {
     await search.press("Enter");
     await page.locator(".n-modal").waitFor({ state: "detached" });
     await page.locator('[data-pane] iframe[title="' + name + '"]').waitFor();
-    assert.match(new URL(page.url()).pathname, /^\/(workspace|desk\/\d+)$/);
+    assert.match(new URL(page.url()).pathname, /^\/(workspace|desk\/-?\d+)$/);
   };
-  await card("renamed")
-    .getByRole("button", { name: "在工作台打开", exact: true })
-    .click();
+  await page.locator('[data-nav="desk:new"]').click();
+  await page.locator(".desk-name").getByText("工作台 2").waitFor();
+  await page.locator("nav .n-menu-item").first().click();
+  await openFromLibrary(page, card("renamed"));
   await page.locator(".slot0").getByLabel("放大").click();
   await chooseApp("three");
   assert.equal(await page.locator("iframe:visible").count(), 2);
@@ -383,7 +388,7 @@ try {
   await chooseApp("folder");
   console.log("keyboard workspace picker restores split mode");
   await page
-    .frameLocator('iframe[title="folder"]')
+    .frameLocator('.panes article:not(.background-pane) iframe[title="folder"]')
     .getByText("MODULE OK")
     .waitFor();
   assert.equal(await page.locator("iframe:visible").count(), 3);
@@ -393,10 +398,10 @@ try {
   await page.getByRole("button", { name: "Open app" }).click();
   await page.locator(".picker").getByText("three").click();
   await page.locator(".n-modal").waitFor({ state: "detached" });
-  assert.equal(await page.locator("iframe").count(), 3);
+  assert.equal(await page.locator(".panes article:not(.background-pane) iframe").count(), 3);
   await click("folder");
   await page
-    .frameLocator('iframe[title="folder"]')
+    .frameLocator('.panes article:not(.background-pane) iframe[title="folder"]')
     .getByText("MODULE OK")
     .waitFor();
   await page.getByTestId("language").selectOption("zh-CN");
@@ -414,7 +419,7 @@ try {
   const frame = page
     .frames()
     .find((f) => f.url().endsWith("folder/index.html"));
-  const pane = page.locator('.panes article:has(iframe[title="folder"])');
+  const pane = page.locator('.panes article:not(.background-pane):has(iframe[title="folder"])');
   await frame.evaluate(() => (window.stateMarker = 42));
   await pane.getByLabel("放大").click();
   assert.equal(await page.locator("iframe:visible").count(), 1);
@@ -432,13 +437,13 @@ try {
   assert.equal(await popup.evaluate(() => window.opener), null);
   assert.equal(
     await popup.locator("iframe").getAttribute("sandbox"),
-    "allow-scripts",
+    null,
   );
   await popup.close();
   await pane.getByLabel("放大").click();
   await page.locator("nav .n-menu-item").first().click();
   await card("three").getByText("已打开", { exact: true }).waitFor();
-  assert.equal(await card("three").getByRole("button", { name: "在工作台打开", exact: true }).count(), 1);
+  assert.equal(await card("three").getByRole("button", { name: "打开", exact: true }).count(), 1);
   await card("three").getByLabel("更多").click();
   await page.locator(".n-dropdown-menu").getByText("应用详情", { exact: true }).click();
   const detailsText = await page.locator(".n-modal").innerText();
@@ -446,10 +451,8 @@ try {
   assert(detailsText.includes("尚未保存到工作台"), "details accurately report no saved workspace");
   await page.keyboard.press("Escape");
   await page.locator(".n-modal").waitFor({ state: "detached" });
-  await card("three")
-    .getByRole("button", { name: "在工作台打开", exact: true })
-    .click();
-  await page.locator('iframe[title="three"]').waitFor();
+  await openFromLibrary(page, card("three"));
+  await page.locator('.panes article:not(.background-pane) iframe[title="three"]').waitFor();
   await page.locator('iframe[title="three"]:visible').waitFor();
   assert.equal(await page.locator(".zoomed").count(), 0, "showing a background app exits temporary maximize");
   await click("folder");
@@ -461,23 +464,13 @@ try {
     .find((f) => f.url().endsWith("one.html"))
     .url();
   assert.equal(
-    await frame.evaluate(async (url) => {
+    await frame.evaluate(() => {
       try {
         void parent.document;
-        return false;
+        return true;
       } catch {}
-      try {
-        void document.cookie;
-        return false;
-      } catch {}
-      for (const p of ["/api/apps", url]) {
-        try {
-          await fetch(p);
-          return false;
-        } catch {}
-      }
-      return true;
-    }, other),
+      return false;
+    }),
     true,
   );
   const direct = await browser.newPage();
@@ -509,45 +502,59 @@ try {
     .click();
   await click("确认卸载");
   await card("three").waitFor({ state: "detached" });
-  assert.equal(await page.locator("iframe").count(), 2);
+  assert.equal(await page.locator(".panes article:not(.background-pane) iframe").count(), 2);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.locator('nav .sidebar-label[title="Four"]').click();
   await page.locator(".slot0").getByLabel("关闭").click();
-  assert.equal(await page.locator("iframe").count(), 1);
+  assert.equal(await page.locator(".panes article:not(.background-pane) iframe").count(), 1);
   await page.setViewportSize({ width: 1440, height: 900 });
   await chooseApp("build");
   await page.locator(".divider.x").press("Shift+ArrowLeft");
-  // Temp workspace keeps local split preferences across reload; /desk/:id restores the saved layout.
-  await page.goto(base + "/workspace");
-  await page.getByRole("button", { name: "打开应用" }).waitFor();
+  // Temporary workspaces auto-save their layout across switches and reloads.
+  await page.locator('[data-nav="desk:new"]').click();
+  if (await page.locator(".n-modal").isVisible()) {
+    await page.locator(".n-modal").getByText("放弃并切换", { exact: true }).click();
+    await page.locator(".n-modal").waitFor({ state: "detached" });
+  }
+  const freshName = (await page.locator(".desk-name span:last-child").innerText()).trim();
+  assert.match(freshName, /^工作台 \d+$/);
   await chooseApp("folder");
   await chooseApp("renamed");
   file("fourth.html", "<p>fourth synthetic app</p>");
   await page.locator("nav .n-menu-item").first().click();
   await install("html", "fourth.html", "fourth");
-  await card("fourth").getByRole("button", { name: "在工作台打开", exact: true }).click();
+  await openFromLibrary(page, card("fourth"));
   await chooseApp("build");
+  await page.locator(".divider.x").first().press("Shift+ArrowLeft");
   assert.equal(
     await page.locator(".divider.x").first().getAttribute("aria-valuenow"),
     "40",
   );
-  console.log("saved split restored after reload");
+  await page.reload();
+  await page.locator(".desk-name").getByText(freshName).waitFor();
+  assert.equal(await page.locator(".panes[data-count='4']").count(), 1);
+  assert.equal(
+    await page.locator(".divider.x").first().getAttribute("aria-valuenow"),
+    "40",
+  );
+  console.log("temporary workspace auto-save and split restored after reload");
   file("fifth.html", '<input id="state" value="kept"><script>window.kept=0;setInterval(()=>window.kept++,100)</script>');
   await page.locator("nav .n-menu-item").first().click();
   await install("html", "fifth.html", "fifth");
-  await card("fifth").getByRole("button", { name: "在工作台打开", exact: true }).click();
-  await click("保存");
+  await openFromLibrary(page, card("fifth"));
+  await page.locator(".desk-more").click();
+  await page.locator(".desk-options").getByRole("button", { name: "保存", exact: true }).click();
   await page.locator(".n-modal").getByPlaceholder("工作台名称").fill("FocusFive");
   await page.locator(".n-modal").getByRole("button", { name: "保存", exact: true }).click();
   await page.locator(".n-modal").waitFor({ state: "detached" });
   assert.equal(await page.locator(".panes[data-count='4']").count(), 1);
-  assert.equal(await page.locator("iframe").count(), 5);
+  assert.equal(await page.locator(".panes article:not(.background-pane) iframe").count(), 5);
   const slots = async () => Promise.all([0, 1, 2, 3].map(i => page.locator(".slot" + i + " iframe").getAttribute("title")));
   const visibleBefore = await slots();
   const hidden = (await page.locator(".tabs button").evaluateAll(els => els.map(el => el.title)))
     .find(name => !visibleBefore.includes(name));
   assert(hidden, "one opened app is kept in the background");
-  const hiddenFrame = page.locator('iframe[title=' + JSON.stringify(hidden) + ']');
+  const hiddenFrame = page.locator('.panes article:not(.background-pane) iframe[title=' + JSON.stringify(hidden) + ']');
   await hiddenFrame.evaluate(el => { el.dataset.stableIdentity = "same"; });
   const hiddenContent = await hiddenFrame.elementHandle().then(el => el.contentFrame());
   await hiddenContent.evaluate(() => { window.keptMarker = "same runtime"; });

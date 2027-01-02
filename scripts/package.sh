@@ -4,10 +4,11 @@ set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 tag=${1:?Usage: scripts/package.sh vMAJOR.MINOR.PATCH [output-directory]}
 output=${2:-dist-release}
-if [[ ! $tag =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$ ]]; then
+if [[ $tag != v* ]]; then
   printf 'Invalid release tag: %s\n' "$tag" >&2
   exit 2
 fi
+go run -mod=readonly ./cmd/appbox-version "$tag" >/dev/null
 mkdir -p "$output"
 output=$(cd "$output" && pwd)
 stage=$(mktemp -d "$output/.package.XXXXXX")
@@ -25,6 +26,9 @@ for platform in linux/amd64 linux/arm64 windows/amd64 windows/arm64 darwin/amd64
   mkdir -p "$dir/web"
   cp -R web/dist "$dir/web/dist"
   cp LICENSE TRADEMARKS.md README.md "$dir/"
+  mkdir -p "$dir/conf"
+  cp internal/config/templates/default.yaml "$dir/conf/config.example.yaml"
+  cp internal/config/templates/default.yaml "$dir/conf/config.yaml"
   binary=sun-appbox
   if [[ $os == windows ]]; then
     binary+=.exe
@@ -33,7 +37,7 @@ for platform in linux/amd64 linux/arm64 windows/amd64 windows/arm64 darwin/amd64
     cp scripts/start.sh "$dir/start.sh"
   fi
   printf 'Building %s\n' "$platform"
-  CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" go build -mod=readonly -trimpath -ldflags='-s -w' -o "$dir/$binary" ./cmd/sun-appbox
+  CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" go build -mod=readonly -trimpath -ldflags="-s -w -X sun-appbox/internal/version.BuildTag=$tag" -o "$dir/$binary" ./cmd/sun-appbox
   (cd "$stage" && zip -q -r "$name.zip" "$name")
   rm -rf "$dir"
   assets+=("$name.zip")

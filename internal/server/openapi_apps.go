@@ -183,7 +183,7 @@ func (h *host) siteAllowed(c *gin.Context, raw string) (string, bool) {
 			forbidden["localhost"] = true
 		}
 	}
-	for _, entry := range strings.Split(os.Getenv("APPBOX_ALLOWED_HOSTS"), ",") {
+	for _, entry := range h.cfg.Server.AllowedHosts {
 		if ip, err := netip.ParseAddr(strings.TrimSpace(entry)); err == nil {
 			forbidden[ip.Unmap().String()] = true
 		}
@@ -212,7 +212,7 @@ func (h *host) createOpenAPIApp(c *gin.Context) {
 			return h.parseOnlineCreate(c, info, raw)
 		})
 	case "multipart/form-data":
-		h.api.execute(c, scopeCreate, "create", library.Upload, true, func(raw []byte) ([32]byte, func() apiOutcome, *apiProblem) {
+		h.api.execute(c, scopeCreate, "create", packageLimits(h.cfg).Upload, true, func(raw []byte) ([32]byte, func() apiOutcome, *apiProblem) {
 			return h.parseLocalCreate(c, info, raw, ct)
 		})
 	default:
@@ -276,7 +276,7 @@ func (h *host) parseOnlineCreate(c *gin.Context, info *tokenInfo, raw []byte) ([
 
 func (h *host) parseLocalCreate(c *gin.Context, info *tokenInfo, raw []byte, contentType string) ([32]byte, func() apiOutcome, *apiProblem) {
 	allowedFields := map[string]bool{"kind": true, "name": true, "description": true, "iconID": true, "entry": true, "logicalAppID": true, "file": true}
-	form, p := parseMultipartForm(raw, contentType, library.FileLimit, allowedFields)
+	form, p := parseMultipartForm(raw, contentType, packageLimits(h.cfg).File, allowedFields)
 	if p != nil {
 		return [32]byte{}, nil, p
 	}
@@ -366,7 +366,7 @@ func (h *host) parseLocalCreate(c *gin.Context, info *tokenInfo, raw []byte, con
 			return apiOutcome{p: problem(503, "UNAVAILABLE")}
 		}
 		_ = h.gcIcons(time.Now().Unix())
-		return apiOutcome{status: 201, body: mustJSON(appResource(installed)), resource: installed.ID}
+		return apiOutcome{status: 201, body: mustJSON(openAPIPackageResource(installed, b)), resource: installed.ID}
 	}, nil
 }
 
@@ -374,6 +374,8 @@ func importProblem(err error) *apiProblem {
 	var ie *library.ImportError
 	if errors.As(err, &ie) {
 		switch ie.Code {
+		case library.UnsupportedManifestVersion:
+			return problem(422, "UNSUPPORTED_MANIFEST_VERSION")
 		case "size":
 			return problem(413, "LIMIT_EXCEEDED")
 		case "badZip", "unsafeZip", "path", "format", "noEntry", "storage":
@@ -521,6 +523,10 @@ func (h *host) updateOpenAPIApp(c *gin.Context) {
 				}
 			}
 			if hasURL {
+				if a.FramePermissions != nil && a.Website != canonicalURL {
+					empty := "[]"
+					a.FramePermissions = &empty
+				}
 				a.Website = canonicalURL
 				// Trust is granted per site; changing the site resets it.
 				a.TrustConfirmed = false
@@ -581,4 +587,10 @@ func (h *host) deleteOpenAPIApp(c *gin.Context) {
 			return apiOutcome{status: http.StatusNoContent}
 		}, nil
 	})
+}
+
+func openAPIPackageResource(app library.App, bundle *library.Bundle) createdApp {
+	out := appResource(app)
+	out.Warnings = append(out.Warnings, bundle.ManifestWarnings()...)
+	return out
 }

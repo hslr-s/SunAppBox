@@ -21,13 +21,22 @@ type Database struct {
 }
 
 func Open(root string, validate func(string, model.App) error) (*Database, error) {
+	return OpenFile(root, filepath.Join(root, "auth.sqlite"), validate)
+}
+
+// OpenFile opens (or creates) a SQLite database at dbPath while keeping root as
+// the application package directory.
+func OpenFile(root, dbPath string, validate func(string, model.App) error) (*Database, error) {
 	if _, err := os.Stat(filepath.Join(root, ".mysql-store")); !os.IsNotExist(err) {
-		return nil, errors.New("MySQL data directory requires APPBOX_MYSQL_DSN")
+		return nil, errors.New("MySQL data directory requires database.driver: mysql")
 	}
 	if err := os.MkdirAll(root, 0700); err != nil {
 		return nil, err
 	}
-	path, err := filepath.Abs(filepath.Join(root, "auth.sqlite"))
+	if err := os.MkdirAll(filepath.Dir(dbPath), 0700); err != nil {
+		return nil, err
+	}
+	path, err := filepath.Abs(dbPath)
 	if err != nil {
 		return nil, err
 	}

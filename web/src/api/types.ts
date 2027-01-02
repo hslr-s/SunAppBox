@@ -1,4 +1,5 @@
 export interface Card {
+  Frame?: { selected: string[]; available: string[]; sandbox: string; allow: string; custom: boolean };
   AddedOrder?: number;
   ID: string;
   AppID?: string;
@@ -21,6 +22,7 @@ export interface Preview {
   entries: string[];
   suggested: string;
   warning: boolean;
+  warnings?: string[];
   digest: string;
   suggestedAppID?: string;
   manifest?: {
@@ -46,3 +48,15 @@ export interface NetworkPolicy {
   enabled: boolean;
   origins: string[];
 }
+
+export type FooterConfig = { text: string; url: string };
+
+export type VersionInfo = {
+  current: string;
+  latest?: string;
+  status: "available" | "no-release" | "unavailable";
+  updateAvailable: boolean;
+  checkedAt?: string;
+  projectUrl: string;
+  guideUrl: string;
+};

@@ -42,7 +42,7 @@ func (h *host) stageOpenAPIPackage(form *parsedForm) (*library.Bundle, func(), *
 		return nil, nil, problem(503, "UNAVAILABLE")
 	}
 	clean := func() { _ = os.RemoveAll(dir) }
-	b := library.NewBundle(dir)
+	b := library.NewBundle(dir, packageLimits(h.cfg))
 	if strings.EqualFold(filepath.Ext(form.fileName), ".zip") {
 		err = b.ReadArchive(bytes.NewReader(form.fileData))
 	} else {
@@ -134,8 +134,8 @@ func (h *host) updateOpenAPIPackage(c *gin.Context) {
 		return
 	}
 	info := c.MustGet("apiToken").(*tokenInfo)
-	h.api.execute(c, scopePackage, "package", library.Upload, true, func(raw []byte) ([32]byte, func() apiOutcome, *apiProblem) {
-		form, p := parseMultipartForm(raw, c.GetHeader("Content-Type"), library.FileLimit, map[string]bool{"file": true, "entry": true, "previousVersion": true, "digest": true, "preview": true})
+	h.api.execute(c, scopePackage, "package", packageLimits(h.cfg).Upload, true, func(raw []byte) ([32]byte, func() apiOutcome, *apiProblem) {
+		form, p := parseMultipartForm(raw, c.GetHeader("Content-Type"), packageLimits(h.cfg).File, map[string]bool{"file": true, "entry": true, "previousVersion": true, "digest": true, "preview": true})
 		if p != nil {
 			return [32]byte{}, nil, p
 		}
@@ -172,7 +172,7 @@ func (h *host) updateOpenAPIPackage(c *gin.Context) {
 				return apiOutcome{p: updateProblem(err)}
 			}
 			if preview {
-				return apiOutcome{status: 200, body: mustJSON(gin.H{"appID": id, "logicalAppID": old.AppID, "oldVersion": old.Version, "newVersion": next.Version, "source": next.PackageSource, "digest": digest, "entries": b.Entries, "suggested": next.Entry, "warning": b.Warning}), resource: id}
+				return apiOutcome{status: 200, body: mustJSON(gin.H{"appID": id, "logicalAppID": old.AppID, "oldVersion": old.Version, "newVersion": next.Version, "source": next.PackageSource, "digest": digest, "entries": b.Entries, "suggested": next.Entry, "warning": b.Warning, "warnings": b.ManifestWarnings()}), resource: id}
 			}
 			if next.Entry == "" {
 				p := problem(422, "ENTRY_REQUIRED")
@@ -184,7 +184,7 @@ func (h *host) updateOpenAPIPackage(c *gin.Context) {
 				return apiOutcome{p: updateProblem(err)}
 			}
 			h.invalidateRuntime(id)
-			return apiOutcome{status: 200, body: mustJSON(appResource(next)), resource: id}
+			return apiOutcome{status: 200, body: mustJSON(openAPIPackageResource(next, b)), resource: id}
 		}, nil
 	})
 }

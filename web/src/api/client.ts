@@ -92,3 +92,7 @@ export async function networkRequest(id: string, key: string, request: object, s
   if (!response.ok) throw new Error(result.code || "networkFailed");
   return { status: result.status as number, body: result.body as string };
 }
+
+export function appWindowUrl(a: import("./types").Card) {
+  return a.Kind === "online" ? siteUrl(a.URL) : "/workspace?app=" + encodeURIComponent(a.ID);
+}

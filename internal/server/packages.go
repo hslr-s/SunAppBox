@@ -48,7 +48,7 @@ func (h *host) updatePackage(c *gin.Context) {
 		return
 	}
 	defer os.RemoveAll(dir)
-	b, err := library.Read(dir, c.Query("mode"), m)
+	b, err := library.Read(dir, c.Query("mode"), m, packageLimits(h.cfg))
 	if err != nil {
 		packageError(c, err)
 		return
@@ -81,7 +81,7 @@ func (h *host) updatePackage(c *gin.Context) {
 	}
 	if c.Query("confirm") != "true" {
 		c.JSON(200, gin.H{"oldVersion": old.Version, "newVersion": next.Version, "appId": old.AppID,
-			"source": next.PackageSource, "entries": b.Entries, "suggested": next.Entry, "warning": b.Warning, "digest": digest})
+			"source": next.PackageSource, "entries": b.Entries, "suggested": next.Entry, "warning": b.Warning, "warnings": b.ManifestWarnings(), "digest": digest})
 		return
 	}
 	if c.Query("digest") != digest || c.Query("previousVersion") != old.Version {
@@ -96,7 +96,7 @@ func (h *host) updatePackage(c *gin.Context) {
 	for _, session := range h.sessions {
 		delete(session.keys, old.ID)
 	}
-	c.JSON(200, app)
+	c.JSON(200, installedPackageResource(app, b))
 }
 
 func checkPackageIcon(b *library.Bundle) ([]byte, int, int, error) {

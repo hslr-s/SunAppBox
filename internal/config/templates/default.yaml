@@ -1,0 +1,56 @@
+# SunAppBox 默认配置文件
+# 相对路径以本配置文件所在目录为基准；修改后重启服务生效。
+
+server:
+  # HTTP 监听地址；如只需本机访问，可显式设为 127.0.0.1:8300
+  address: "0.0.0.0:8300"
+  # 额外允许的精确域名或 IP；自动允许回环和本机网卡 IP，Docker 还接受私网 IP 字面量；不支持通配符、CIDR 或带端口的条目
+  allowedHosts: []
+  # 可选：仅信任直接连接的反向代理 IP/CIDR，代理必须覆盖 X-Forwarded-Proto。
+  trustedProxies: []
+
+auth:
+  # 登录会话空闲有效期（小时），默认 168（7 天），范围 1-720；活跃请求自动滑动续期，空闲超时后需重新登录
+  sessionHours: 168
+
+storage:
+  # 数据目录：应用包、图标、商店设置及默认 SQLite 数据库
+  dataDir: "../data"
+  # 前端静态目录；留空则只提供 API
+  webDir: "../web/dist"
+
+database:
+  # 数据库类型：sqlite 或 mysql；切换驱动不会迁移已有数据
+  driver: sqlite
+  sqlite:
+    # SQLite 数据库文件路径；留空默认使用 storage.dataDir/auth.sqlite
+    path: ""
+  # MySQL 分项配置（driver: mysql 时生效；允许保留未启用的配置）
+  mysql:
+    host: "127.0.0.1"
+    port: 3306
+    username: ""
+    password: ""
+    database: ""
+
+limits:
+  # 应用包大小限制（MiB），网页上传、OpenAPI、商店安装与更新统一执行
+  maxUploadMiB: 64   # 上传包大小
+  maxFileMiB: 32     # 单文件解压后大小
+  maxExtractMiB: 128 # 解压后总大小
+
+log:
+  # 日志级别：debug、info、warn、error；禁止输出密码及 Token
+  level: "info"
+
+openapi:
+  # 设为 true 才允许非回环地址调用 /openapi/v1，仍受 server.allowedHosts 约束
+  external: false
+  # 非回环调用 OpenAPI 必须由受控 HTTPS 网关终止 TLS
+  gatewayTLS: false
+
+store:
+  # 社区应用目录地址（公开 HTTPS URL）
+  catalog: "https://sunappbox.github.io/store/catalog.json"
+  # 可选下载加速地址（公开 HTTPS URL）
+  accelerator: ""

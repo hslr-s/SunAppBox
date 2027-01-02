@@ -8,6 +8,8 @@ export const router = createRouter({
     { path: "/", component: App },
     { path: "/workspace", component: App },
     { path: "/settings", component: App },
+    { path: "/store", component: App },
+    { path: "/about", component: App },
     { path: "/tokens", component: App },
     { path: "/desk/:id", component: App },
   ],

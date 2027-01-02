@@ -53,7 +53,7 @@ func TestV2Upgrade(t *testing.T) {
 		if e = d.QueryRow(`SELECT layout,response FROM workspaces,api_idempotency
  WHERE id=9 AND version=7 AND typeof(layout)='text' AND typeof(response)='text'
  AND typeof(fingerprint)='blob' AND request_key='k' AND name_key='desk'
- AND (SELECT max(version) FROM schema_migrations)=5`).Scan(&layout, &response); e != nil || layout != payload || response != payload {
+ AND (SELECT max(version) FROM schema_migrations)=8`).Scan(&layout, &response); e != nil || layout != payload || response != payload {
 			t.Fatal("v3 conversion", e)
 		}
 		id, e := d.CreateWorkspace(string(rune('X'+i)), []byte("{}"))

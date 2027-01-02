@@ -82,6 +82,9 @@ func (s *Store) CommitUpdate(b *Bundle, next App) (App, error) {
 			return App{}, err
 		}
 	}
+	if err := b.sanitizeManifest(); err != nil {
+		return App{}, err
+	}
 	revision, err := NewID()
 	if err != nil {
 		return App{}, err

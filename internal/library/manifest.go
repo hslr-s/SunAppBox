@@ -37,6 +37,12 @@ type Page struct {
 	URI  string `json:"uri"`
 }
 
+const supportedManifestVersion = "1.0"
+const UnsupportedManifestVersion = "unsupportedManifestVersion"
+const NewerManifestMinorWarning = "NEWER_MANIFEST_MINOR"
+
+var manifestVersionPattern = regexp.MustCompile(`^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$`)
+
 var slug = regexp.MustCompile(`^[a-z][a-z0-9]*(-[a-z0-9]+)*$`)
 
 func validSlug(s string) bool { return len(s) <= 32 && slug.MatchString(s) }
@@ -89,10 +95,28 @@ func (b *Bundle) readManifest() error {
 	if err := uniqueJSON(tokens, 0); err != nil {
 		return badManifest()
 	}
+	// Read the version before decoding version-specific fields. Unmarshal
+	// validates the entire document; uniqueJSON has already checked duplicates.
+	var header struct {
+		Version string `json:"appJsonVersion"`
+	}
+	if json.Unmarshal(raw, &header) != nil || !manifestVersionPattern.MatchString(header.Version) {
+		return badManifest()
+	}
+	major, _, _ := strings.Cut(header.Version, ".")
+	supportedMajor, _, _ := strings.Cut(supportedManifestVersion, ".")
+	if len(major) > len(supportedMajor) || len(major) == len(supportedMajor) && major > supportedMajor {
+		return &ImportError{UnsupportedManifestVersion, "此应用需要更高版本的光匣，请升级光匣后再安装"}
+	}
+	if major != supportedMajor {
+		return badManifest()
+	}
 	var m Manifest
 	d := json.NewDecoder(bytes.NewReader(raw))
-	d.DisallowUnknownFields()
-	if err = d.Decode(&m); err != nil || d.Decode(new(any)) != io.EOF || m.AppJSONVersion != "1.0" ||
+	if header.Version == supportedManifestVersion {
+		d.DisallowUnknownFields()
+	}
+	if err = d.Decode(&m); err != nil || d.Decode(new(any)) != io.EOF ||
 		!validVersion(m.Version) || !validSlug(m.Author) || m.Author == "local" ||
 		!strings.HasPrefix(m.AppID, m.Author+".") || !validSlug(strings.TrimPrefix(m.AppID, m.Author+".")) ||
 		!validText(m.AppInfo.Name, 64) || utf8.RuneCountInString(m.AppInfo.Description) > 200 || m.IconVersion < 0 ||
@@ -142,6 +166,32 @@ func (b *Bundle) readManifest() error {
 	b.Default = prefix + m.Entry
 	return nil
 }
+
+// ManifestWarnings reports compatibility notices for a validated package.
+func (b *Bundle) ManifestWarnings() []string {
+	if b.newerManifestMinor() {
+		return []string{NewerManifestMinorWarning}
+	}
+	return []string{}
+}
+
+func (b *Bundle) newerManifestMinor() bool {
+	return b.Manifest != nil && b.Manifest.AppJSONVersion != supportedManifestVersion
+}
+
+// Persist only known fields for an accepted newer minor. Package integrity is
+// checked against the submitted bytes before this normalization at publication.
+func (b *Bundle) sanitizeManifest() error {
+	if !b.newerManifestMinor() {
+		return nil
+	}
+	raw, err := json.MarshalIndent(b.Manifest, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(b.Root, b.ManifestPrefix, "app.json"), raw, 0600)
+}
+
 func validText(s string, max int) bool {
 	return strings.TrimSpace(s) != "" && utf8.RuneCountInString(s) <= max
 }

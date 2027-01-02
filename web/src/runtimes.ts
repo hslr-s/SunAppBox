@@ -23,9 +23,18 @@ export function useRuntimes(props: { opened: string[]; apps: Card[] }) {
   }
   function activate(next: Desk, previous?: Desk) {
     const old = current();
-    // Saving a draft gives the existing instances a permanent owner.
-    if (!old.id && !previous) {
+    // Turning a temporary workspace into a saved one keeps its iframe instances.
+    if (next.ID > 0 && old.id < 0 && (!previous || previous.ID === old.id)) {
       old.id = next.ID;
+      return;
+    }
+    if (!old.id && !previous) {
+      const cached = runs.value.find((run) => run.id === next.ID);
+      if (cached) active.value = cached.key;
+      else old.id = next.ID;
+      runs.value = runs.value.filter(
+        (run) => run.key === active.value || run.ids.length,
+      );
       return;
     }
     if (old.id === next.ID) return;
@@ -50,6 +59,13 @@ export function useRuntimes(props: { opened: string[]; apps: Card[] }) {
     active.value = ++serial;
     runs.value.push({ id: 0, key: serial, ids: [] });
   }
+  function discard(id: number) {
+    runs.value = runs.value.filter((run) => run.id !== id);
+    if (!runs.value.some((run) => run.key === active.value)) {
+      active.value = ++serial;
+      runs.value.push({ id: 0, key: serial, ids: [] });
+    }
+  }
   watch(
     () => props.apps,
     (apps) => {
@@ -61,6 +77,7 @@ export function useRuntimes(props: { opened: string[]; apps: Card[] }) {
     frames,
     activate,
     remove,
+    discard,
     prune,
     fits,
     full: computed(() => frames.value.length >= 64),

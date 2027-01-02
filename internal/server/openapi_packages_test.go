@@ -23,11 +23,11 @@ func TestOpenAPIPackageLifecycle(t *testing.T) {
 	}
 	send := func(route, token, key string, fields map[string]string, version string) {
 		t.Helper()
-		pkg := zipBody(t, map[string]string{"index.html": "<p>" + version + "</p>", "app.json": fmt.Sprintf(`{"appJsonVersion":"1.0","version":%q,"author":"fixture","appId":"fixture.native","appInfo":{"appName":"Fixture"},"entry":"index.html"}`, version)})
+		pkg := zipBody(t, map[string]string{"index.html": "<p>" + version + "</p>", "app.json": fmt.Sprintf(`{"appJsonVersion":"1.1","optional":{},"version":%q,"author":"fixture","appId":"fixture.native","appInfo":{"appName":"Fixture"},"entry":"index.html"}`, version)})
 		ct, body := multipartBody(t, fields, "native.zip", "application/zip", pkg)
 		w := f.call("POST", route, token, key, ct, body, nil)
 		if route == apps {
-			if w.Code != 201 {
+			if w.Code != 201 || !strings.Contains(w.Body.String(), "NEWER_MANIFEST_MINOR") {
 				t.Fatal("create", w.Code, w.Body.String())
 			}
 		}
@@ -47,6 +47,27 @@ func TestOpenAPIPackageLifecycle(t *testing.T) {
 		t.Fatal("missing package identity")
 	}
 	route := apps + "/" + first.AppID
+	future := zipBody(t, map[string]string{
+		"index.html": "<p>future</p>",
+		"app.json":   `{"appJsonVersion":"2.0","version":"1.1.0","author":"fixture","appId":"fixture.native","future":true}`,
+	})
+	for _, attempt := range []struct {
+		path   string
+		fields map[string]string
+	}{
+		{apps, map[string]string{"kind": "local"}},
+		{route + "/package", map[string]string{"preview": "true"}},
+		{route + "/package", map[string]string{"previousVersion": "1.0.0", "digest": strings.Repeat("a", 64)}},
+	} {
+		ct, body := multipartBody(t, attempt.fields, "future.zip", "application/zip", future)
+		assertProblem(t, f.call("POST", attempt.path, f.token, "auto", ct, body, nil), 422, "UNSUPPORTED_MANIFEST_VERSION")
+	}
+	var after createdApp
+	check(f.call("GET", route, f.token, "", "", nil, nil).Body.Bytes(), &after)
+	if after.Version != "1.0.0" || after.AppID != first.AppID {
+		t.Fatal("future manifest changed old record")
+	}
+
 	assertProblem(t, f.call("GET", route, other, "", "", nil, nil), 404, "APP_NOT_FOUND")
 	assertProblem(t, f.call("GET", apps, legacy, "", "", nil, nil), 403, "INSUFFICIENT_SCOPE")
 	assertProblem(t, f.call("GET", apps+"/fixture.native", f.token, "", "", nil, nil), 400, "INVALID_REQUEST")
@@ -60,7 +81,7 @@ func TestOpenAPIPackageLifecycle(t *testing.T) {
 	if w.Code != 200 {
 		t.Fatal(w.Code, w.Body.String())
 	}
-	pkg := zipBody(t, map[string]string{"index.html": "<p>new</p>", "app.json": `{"appJsonVersion":"1.0","version":"1.1.0","author":"fixture","appId":"fixture.native","appInfo":{"appName":"Package name"},"entry":"index.html"}`})
+	pkg := zipBody(t, map[string]string{"index.html": "<p>new</p>", "app.json": `{"appJsonVersion":"1.10","optional":{},"version":"1.1.0","author":"fixture","appId":"fixture.native","appInfo":{"appName":"Package name"},"entry":"index.html"}`})
 	ct, body := multipartBody(t, map[string]string{"preview": "true"}, "new.zip", "application/zip", pkg)
 	assertProblem(t, f.call("POST", route+"/package", legacy, "auto", ct, body, nil), 403, "INSUFFICIENT_SCOPE")
 	assertProblem(t, f.call("POST", route+"/package", other, "auto", ct, body, nil), 404, "APP_NOT_FOUND")
@@ -70,7 +91,7 @@ func TestOpenAPIPackageLifecycle(t *testing.T) {
 	}
 	var preview struct{ Digest, OldVersion, NewVersion string }
 	check(w.Body.Bytes(), &preview)
-	if preview.OldVersion != "1.0.0" || preview.NewVersion != "1.1.0" || preview.Digest == "" {
+	if !strings.Contains(w.Body.String(), "NEWER_MANIFEST_MINOR") || preview.OldVersion != "1.0.0" || preview.NewVersion != "1.1.0" || preview.Digest == "" {
 		t.Fatal(preview)
 	}
 	ct, body = multipartBody(t, map[string]string{"previousVersion": "0.1.0", "digest": preview.Digest}, "new.zip", "application/zip", pkg)
@@ -112,7 +133,7 @@ func TestOpenAPIPackageLifecycle(t *testing.T) {
 	}
 	var updated createdApp
 	check(w.Body.Bytes(), &updated)
-	if updated.AppID != first.AppID || updated.Version != "1.1.0" || updated.Name != "Edited" || !updated.CompatibleLocal {
+	if !contains(updated.Warnings, "NEWER_MANIFEST_MINOR") || updated.AppID != first.AppID || updated.Version != "1.1.0" || updated.Name != "Edited" || !updated.CompatibleLocal {
 		t.Fatal(updated)
 	}
 	replay := f.call("POST", route+"/package", f.token, key, ct, body, nil)

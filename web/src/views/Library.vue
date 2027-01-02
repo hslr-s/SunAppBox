@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppArtwork from "../AppArtwork.vue";
 import Icon from "../Icon.vue";
 import { t, locale } from "../locales";
 import {
@@ -6,17 +7,18 @@ import {
   NButton,
   NInput,
   NDropdown,
+  type DropdownOption,
   NSelect,
   NEmpty,
   NModal,
   NTooltip,
 } from "naive-ui";
-import { appIcon, siteUrl, type Card } from "../api/client";
+import { appWindowUrl, siteUrl, type Card } from "../api/client";
 import type { Desk } from "../desks";
 import { ref, computed, h, defineAsyncComponent } from "vue";
 const SiteInfo = defineAsyncComponent(() => import("../SiteInfo.vue"));
-const props = defineProps<{ phone: boolean; apps: Card[]; opened: string[]; desks?: Desk[] }>();
-const emit = defineEmits(["open", "change", "add", "update-package"]);
+const props = defineProps<{ phone: boolean; apps: Card[]; opened: string[]; desks?: Desk[]; currentDesk?: number; deskBusy?: boolean }>();
+const emit = defineEmits(["open", "open-desk", "change", "add", "update-package", "add-panel"]);
 const search = ref(""),
   filter = ref("all"),
   sort = ref("name"),
@@ -42,6 +44,25 @@ const results = computed(() => {
         a.ID.localeCompare(b.ID),
     );
 });
+const openOptions = computed<DropdownOption[]>(() => [
+  { label: t("openDirect"), key: "direct", icon: () => h(Icon, { name: "open" }) },
+  { type: "divider", key: "before-desks" },
+  { label: t("newDesk"), key: "desk:new", icon: () => h(Icon, { name: "add" }), disabled: props.deskBusy },
+  ...(props.desks || []).map(desk => ({
+    label: desk.Name, key: "desk:" + desk.ID, disabled: props.deskBusy,
+    icon: () => h(Icon, { name: "grid" }),
+  })),
+  { type: "divider", key: "before-window" },
+  { label: t("newWindow"), key: "window", icon: () => h(Icon, { name: "external" }) },
+]);
+function selectOpen(key: string, app: Card) {
+  if (key === "direct") emit("open", app.ID);
+  else if (key === "window") {
+    const href = appWindowUrl(app);
+    if (href) window.open(href, "_blank", "noopener,noreferrer");
+  } else if (key === "desk:new") emit("open-desk", app.ID, "new");
+  else if (key.startsWith("desk:")) emit("open-desk", app.ID, Number(key.slice(5)));
+}
 function actions(a: Card) {
   return [
     {
@@ -54,6 +75,7 @@ function actions(a: Card) {
       key: "edit",
       icon: () => h(Icon, { name: "rename" }),
     },
+    { label: t("panelAdd"), key: "panel", icon: () => h(Icon, { name: "external" }) },
     ...(a.Kind === "local" ? [{ label: t("uploadVersion"), key: "update", icon: () => h(Icon, { name: "upload" }) }] : []),
     {
       label: t(a.Kind === "online" ? "removeSite" : "remove"),
@@ -64,13 +86,14 @@ function actions(a: Card) {
 }
 function more(key: string, a: Card) {
   if (key === "details") details.value = a;
+  else if (key === "panel") emit("add-panel", a);
   else if (key === "update") emit("update-package", a);
   else if (key === "edit") emit("change", a, false);
   else if (key === "remove") emit("change", a, true);
 }
-const savedIn = computed(() => details.value ? (props.desks || []).filter(d => d.Layout.IDs.includes(details.value!.ID)).map(d => d.Name) : []);
+const savedIn = computed(() => details.value ? (props.desks || []).filter(d => d.ID > 0 && d.Layout.IDs.includes(details.value!.ID)).map(d => d.Name) : []);
 function meta(a: Card) {
-  if (a.Kind !== "online") return t("localApp");
+  if (a.Kind !== "online") return a.Version || "";
   const href = siteUrl(a.URL);
   return href ? new URL(href).host : t("invalidSite");
 }
@@ -133,41 +156,47 @@ function meta(a: Card) {
     >
       <div class="card-head">
         <div class="app-art" aria-hidden="true">
-          <img v-if="appIcon(a.IconID)" :src="appIcon(a.IconID)" alt="" />
-          <template v-else>{{ a.Icon || Array.from(a.Name)[0] }}</template>
+          <AppArtwork :icon-id="a.IconID" :icon="a.Icon" :name="a.Name" />
         </div>
         <div class="info">
           <h2 :title="a.Name">{{ a.Name }}</h2>
+          <div v-if="a.Kind === 'online' || a.Version"
+            class="card-subtitle" :class="a.Kind === 'online' ? 'meta-online' : 'meta-local'"
+            :title="a.Kind === 'local' ? a.Version : undefined">
+            {{ a.Kind === "online" ? t("online") : a.Version }}
+          </div>
           <NTooltip
+            v-if="a.Description"
             :disabled="phone"
             style="max-width: min(340px, 80vw); overflow-wrap: anywhere"
             ><template #trigger
-              ><p tabindex="0">{{ a.Description || t(a.Kind === 'online' ? 'online' : 'localApp') }}</p></template
-            >{{ a.Description || t(a.Kind === 'online' ? 'online' : 'localApp') }}</NTooltip
+              ><p tabindex="0">{{ a.Description }}</p></template
+            >{{ a.Description }}</NTooltip
           >
         </div>
-        <SiteInfo v-if="a.Kind === 'online'" />
       </div>
-      <div class="meta">
-        <Icon :name="a.Kind === 'online' ? 'globe' : 'file'" /><span
-          :title="meta(a)"
-          >{{ meta(a) }}</span
-        ><span v-if="a.Warning" class="warn" :title="t('warning')">{{
+      <div class="meta" :class="a.Kind === 'online' ? 'meta-online' : 'meta-local'">
+        <Icon :name="a.Kind === 'online' ? 'globe' : 'file'" />
+        <span class="meta-label">{{ t(a.Kind === "online" ? "cardWebsiteLabel" : "localApp") }}</span>
+        <template v-if="a.Kind === 'online'">
+          <span class="meta-url" :title="siteUrl(a.URL) || undefined">{{ siteUrl(a.URL) || t("invalidSite") }}</span>
+          <SiteInfo />
+        </template>
+        <span v-if="a.Warning" class="warn" :title="t('warning')">{{
           t("warning")
         }}</span>
       </div>
       <footer>
-        <NButton
-          size="small"
-          text
-          type="primary"
-          class="card-open"
-          :aria-label="t(phone ? 'open' : 'openToDesk')"
-          :title="t(phone ? 'open' : 'openToDesk')"
-          @click="emit('open', a.ID)"
-          ><template #icon><Icon name="open" /></template
-          ><span>{{ t(phone ? "open" : "openToDesk") }}</span></NButton
-        >
+        <NButton v-if="phone" size="small" text type="primary" class="card-open"
+          @click="emit('open', a.ID)">
+          <template #icon><Icon name="open" /></template>{{ t("open") }}
+        </NButton>
+        <NDropdown v-else trigger="click" placement="bottom-start" scrollable
+          :options="openOptions" @select="selectOpen($event, a)">
+          <NButton size="small" text type="primary" class="card-open" aria-haspopup="menu">
+            <template #icon><Icon name="open" /></template>{{ t("open") }}
+          </NButton>
+        </NDropdown>
         <span
           v-if="opened.includes(a.ID) && !phone"
           class="opened"
@@ -177,7 +206,7 @@ function meta(a: Card) {
         >
         <div class="card-actions">
           <NButton
-            v-if="a.Kind === 'online' && siteUrl(a.URL)"
+            v-if="phone && a.Kind === 'online' && siteUrl(a.URL)"
             tag="a"
             :href="siteUrl(a.URL)"
             target="_blank"
@@ -213,7 +242,7 @@ function meta(a: Card) {
   >
     <template v-if="details">
       <div class="detail-head">
-        <div class="app-art"><img v-if="appIcon(details.IconID)" :src="appIcon(details.IconID)" alt="" /><template v-else>{{ details.Icon || Array.from(details.Name)[0] }}</template></div>
+        <div class="app-art"><AppArtwork :icon-id="details.IconID" :icon="details.Icon" :name="details.Name" /></div>
         <div><h2>{{ details.Name }}</h2><p>{{ details.Description || t(details.Kind === "online" ? "online" : "localApp") }}</p></div>
       </div>
       <dl class="details-list">
@@ -300,7 +329,8 @@ function meta(a: Card) {
   min-width: 0;
 }
 .info h2,
-.meta span,
+.card-subtitle,
+.meta > span,
 .opened {
   white-space: nowrap;
   overflow: hidden;
@@ -311,6 +341,7 @@ function meta(a: Card) {
   margin: 0;
   line-height: 21px;
 }
+.card-subtitle { font-size: 11px; line-height: 15px; }
 .info p {
   display: -webkit-box;
   -webkit-line-clamp: 2;
@@ -326,6 +357,18 @@ function meta(a: Card) {
   color: var(--muted);
   font-size: 11px;
   line-height: 18px;
+}
+.card-subtitle + p { -webkit-line-clamp: 1; }
+.meta { min-height: 18px; }
+.meta .meta-label { flex: none; }
+.meta .meta-url { min-width: 0; }
+.meta-local { color: var(--library-local-label); }
+.meta-online { color: var(--library-online-label); }
+.meta :deep(.site-info) {
+  flex: none;
+  width: 24px;
+  height: 18px;
+  padding: 0;
 }
 .meta svg {
   flex: none;

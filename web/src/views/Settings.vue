@@ -10,6 +10,13 @@ import {
   NTag,
 } from "naive-ui";
 import AccountSettings from "./AccountSettings.vue";
+import PanelSettings from "../components/PanelSettings.vue";
+import CommunitySettings from "../components/CommunitySettings.vue";
+import FooterSettings from "../components/FooterSettings.vue";
+import type { FooterConfig } from "../api/types";
+
+defineProps<{ footer?: FooterConfig; footerLoading: boolean }>();
+const emit = defineEmits<{ footerSaved: [config: FooterConfig]; footerRetry: [] }>();
 import Icon from "../Icon.vue";
 import { t, errorText } from "../locales";
 import { request, type EmbedConfig } from "../api/client";
@@ -105,6 +112,7 @@ async function save() {
     <div class="library-heading">
       <h1>{{ t("settings") }}</h1>
     </div>
+    <RouterLink to="/about">{{ t("about") }}</RouterLink>
   </header>
   <section :aria-label="t('embedSettings')">
     <div class="library-heading">
@@ -186,6 +194,10 @@ async function save() {
     </div>
   </NCard>
   </section>
+  <FooterSettings :config="footer" :loading="footerLoading"
+    @saved="emit('footerSaved', $event)" @retry="emit('footerRetry')" />
+  <PanelSettings :embed-dirty="!!dirty" @allowed="load" />
+  <CommunitySettings />
   <AccountSettings />
 </template>
 <style scoped>

@@ -10,26 +10,30 @@ import (
 	"image/png"
 	"io"
 	"mime/multipart"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/textproto"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
+	mysqldriver "github.com/go-sql-driver/mysql"
+	"sun-appbox/internal/config"
 	"sun-appbox/internal/library"
 )
 
 type openAPIFixture struct {
-	t       *testing.T
-	r       *Router
-	root    string
-	csrf    string
-	cookie  *http.Cookie
-	key     int
+	t         *testing.T
+	r         *Router
+	root      string
+	csrf      string
+	cookie    *http.Cookie
+	key       int
 	principal string
-	token   string
+	token     string
 }
 
 func newOpenAPIFixture(t *testing.T, scopes []string) *openAPIFixture {
@@ -434,10 +438,10 @@ func TestOpenAPIIdempotencyAndDeleteOwnership(t *testing.T) {
 }
 
 func TestOpenAPIExternalClosedByDefault(t *testing.T) {
-	t.Setenv("APPBOX_ALLOWED_HOSTS", "192.168.99.101")
+	t.Setenv("APPBOX_ALLOWED_HOSTS", "192.168.50.10")
 	f := newOpenAPIFixture(t, []string{scopeCreate})
-	req := httptest.NewRequest("POST", "http://192.168.99.101:8080/openapi/v1/apps", strings.NewReader(`{"kind":"online","name":"X","url":"https://tools.example.invalid/"}`))
-	req.Host = "192.168.99.101:8080"
+	req := httptest.NewRequest("POST", "http://192.168.50.10:8080/openapi/v1/apps", strings.NewReader(`{"kind":"online","name":"X","url":"https://tools.example.invalid/"}`))
+	req.Host = "192.168.50.10:8080"
 	req.Header.Set("Authorization", "Bearer "+f.token)
 	req.Header.Set("Idempotency-Key", "44444444-4444-4444-8444-444444444444")
 	req.Header.Set("Content-Type", "application/json")
@@ -447,7 +451,7 @@ func TestOpenAPIExternalClosedByDefault(t *testing.T) {
 }
 
 func TestOpenAPIPersistenceAcrossRestart(t *testing.T) {
-	testPersistenceAcrossRestart(t, "")
+	testPersistenceAcrossRestart(t, nil)
 }
 
 func TestMySQLPersistenceAcrossRestart(t *testing.T) {
@@ -455,13 +459,39 @@ func TestMySQLPersistenceAcrossRestart(t *testing.T) {
 	if dsn == "" {
 		t.Skip("needs a dedicated empty MySQL database")
 	}
-	testPersistenceAcrossRestart(t, dsn)
+	parsed, err := mysqldriver.ParseDSN(dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	host, portStr, err := net.SplitHostPort(parsed.Addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	port, err := strconv.Atoi(portStr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	testPersistenceAcrossRestart(t, &config.MySQLConfig{
+		Host: host, Port: port, Username: parsed.User,
+		Password: parsed.Passwd, Database: parsed.DBName,
+	})
 }
 
-func testPersistenceAcrossRestart(t *testing.T, dsn string) {
+func testPersistenceAcrossRestart(t *testing.T, mysql *config.MySQLConfig) {
 	root := t.TempDir()
 	start := func() *Router {
-		r, err := NewWithDatabase("", root, dsn)
+		cfg, err := config.Load(config.Options{DisableDefaultFile: true, LookupEnv: func(string) (string, bool) { return "", false }})
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg.Storage.DataDir = root
+		if mysql != nil {
+			cfg.Database.Driver = "mysql"
+			cfg.Database.MySQL = *mysql
+		} else {
+			cfg.Database.SQLitePath = filepath.Join(root, "auth.sqlite")
+		}
+		r, err := NewWithConfig(cfg)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -654,12 +684,16 @@ func TestOpenAPIAdminIssueTokenWithoutName(t *testing.T) {
 
 func readCatalogApp(t *testing.T, root, id string) library.App {
 	t.Helper()
-	db,err:=library.OpenDatabase(root)
- if err!=nil{t.Fatal(err)}
- defer db.Close()
- apps,err:=db.Catalog()
- if err!=nil{t.Fatal(err)}
- return apps[id]
+	db, err := library.OpenDatabase(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	apps, err := db.Catalog()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return apps[id]
 }
 
 func TestOpenAPIUpdateApp(t *testing.T) {

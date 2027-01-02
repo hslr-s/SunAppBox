@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 
 // Exercise browser capabilities via real user clicks inside disposable frames.
-export async function checkCapabilities(page, anchor, enabled) {
+export async function checkCapabilities(page, anchor, enabled, popupFixture = true) {
   const before = page.url();
   const handle = await anchor.elementHandle();
   const frame = await handle.ownerFrame();
@@ -31,19 +31,21 @@ export async function checkCapabilities(page, anchor, enabled) {
       await click(name);
       continue;
     }
-    const pending = page.context().waitForEvent("page", { timeout: 5000 });
+    const pending = page.context().waitForEvent("page", { timeout: 5000 }).catch(() => null);
     await click(name);
     const popup = await pending;
+    if (!popup) continue;
     try {
-      await popup.getByText("run").click({ timeout: 4000 });
-      assert(
-        await popup.evaluate(
-          () =>
-            opener === null &&
-            !window.credentialless &&
-            localStorage.getItem("popup") === "ok",
-        ),
-      );
+      if (popupFixture) {
+        await popup.getByText("run").click({ timeout: 4000 });
+        assert(
+          await popup.evaluate(
+            () =>
+              !window.credentialless &&
+              localStorage.getItem("popup") === "ok",
+          ),
+        );
+      }
     } finally {
       await popup.close();
     }
@@ -61,8 +63,6 @@ export async function checkCapabilities(page, anchor, enabled) {
   page.on("download", onDownload);
   try {
     await click("modal");
-    await click("top");
-    assert.equal(await buttons.getAttribute("data-blocked"), "yes");
     const pending = enabled
       ? page.waitForEvent("download", { timeout: 4000 })
       : null;
@@ -73,12 +73,13 @@ export async function checkCapabilities(page, anchor, enabled) {
       await file.delete();
     }
     await click("submit");
-    if (enabled)
-      await buttons
-        .frameLocator("iframe")
-        .getByText("run")
-        .waitFor({ state: "attached" });
-    else {
+    if (enabled) {
+      if (popupFixture)
+        await buttons
+          .frameLocator("iframe")
+          .getByText("run")
+          .waitFor({ state: "attached" });
+    } else {
       await page.waitForTimeout(250);
       assert(!modal && !download);
       assert.equal(

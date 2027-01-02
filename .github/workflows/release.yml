@@ -46,3 +46,12 @@ jobs:
             gh release create "$GITHUB_REF_NAME" dist-release/*.zip dist-release/SHA256SUMS-*.txt \
               --verify-tag --draft --generate-notes "${flags[@]}"
           fi
+
+  desktop:
+    needs: draft
+    permissions:
+      contents: write
+    uses: SunAppBox/sunappbox-desktop/.github/workflows/package-release.yml@cb3d2001851d0129d03c1d81bd3dd8bd1ced5e7e
+    with:
+      server_version: ${{ github.ref_name }}
+      upload_to_backend_release: true

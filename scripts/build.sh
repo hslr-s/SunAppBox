@@ -10,5 +10,6 @@ pnpm -C web build
 
 binary=sun-appbox
 if [[ $(go env GOOS) == windows ]]; then binary+=.exe; fi
-CGO_ENABLED=0 go build -mod=readonly -trimpath -ldflags='-s -w' -o "$output/$binary" ./cmd/sun-appbox
+tag=$(go run -mod=readonly ./cmd/appbox-version)
+CGO_ENABLED=0 go build -mod=readonly -trimpath -ldflags="-s -w -X sun-appbox/internal/version.BuildTag=$tag" -o "$output/$binary" ./cmd/sun-appbox
 printf 'Backend: %s\nFrontend: %s\n' "$output/$binary" "$PWD/web/dist"

@@ -89,8 +89,9 @@ func TestAuth(t *testing.T) {
 }
 
 func TestLANHost(t *testing.T) {
-	const ip = "192.168.99.101"
-	for _, setting := range []string{"", ip + ",fd00::1"} {
+	const ip = "192.0.2.101"
+	const domain = "app.example.com"
+	for _, setting := range []string{"", ip + ",fd00::1," + domain} {
 		t.Setenv("APPBOX_ALLOWED_HOSTS", setting)
 		r, err := New("", t.TempDir())
 		if err != nil {
@@ -115,7 +116,7 @@ func TestLANHost(t *testing.T) {
 		for _, host := range []string{"localhost", "localhost:3000", "127.0.0.1:8080", "[::1]:8080"} {
 			check(host, "", 200)
 		}
-		for _, host := range []string{"192.168.99.102", ip + ".example.org", ip + ":0", ip + ":99999", ip + ":abc", "example.org", "localhost:bad", "[127.0.0.1]"} {
+		for _, host := range []string{"192.0.2.102", ip + ".example.org", ip + ":0", ip + ":99999", ip + ":abc", "example.org", "localhost:bad", "[127.0.0.1]"} {
 			check(host, "", 403)
 		}
 		code := 403
@@ -125,11 +126,14 @@ func TestLANHost(t *testing.T) {
 		check(ip, "", code)
 		check("[fd00::1]:8888", "", code)
 		check(ip+":8888", "http://"+ip+":8888", code)
-		for _, origin := range []string{"null", "http://localhost", "http://" + ip + ":9999", "https://" + ip + ":8888"} {
+		check(domain, "", code)
+		check(domain+":443", "http://"+domain+":443", code)
+		check("APP.EXAMPLE.COM", "", code)
+		for _, origin := range []string{"null", "http://localhost", "http://" + ip + ":9999", "https://" + ip + ":8888", "http://evil.example.com"} {
 			check(ip+":8888", origin, 403)
 		}
 	}
-	for _, bad := range []string{"*", "0.0.0.0", "192.168.99.0/24", "192.168.99.101:9999", "example.com", "8.8.8.8"} {
+	for _, bad := range []string{"*", "*.example.com", "0.0.0.0", "192.168.50.0/24", "192.168.50.10:9999", "app.example.com:443", "8.8.8.8:8300"} {
 		t.Setenv("APPBOX_ALLOWED_HOSTS", bad)
 		if r, err := New("", t.TempDir()); err == nil {
 			r.Close()
@@ -139,7 +143,7 @@ func TestLANHost(t *testing.T) {
 }
 
 func TestLANSession(t *testing.T) {
-	t.Setenv("APPBOX_ALLOWED_HOSTS", "192.168.99.101")
+	t.Setenv("APPBOX_ALLOWED_HOSTS", "192.168.50.10")
 	r, err := New("", t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -147,7 +151,7 @@ func TestLANSession(t *testing.T) {
 	defer r.Close()
 	srv := httptest.NewServer(r)
 	defer srv.Close()
-	const host = "192.168.99.101:8300"
+	const host = "192.168.50.10:8300"
 	req, _ := http.NewRequest("POST", srv.URL+"/api/session", strings.NewReader(`{"user":"test","password":"fixture","setup":true}`))
 	req.Host = host
 	req.Header.Set("Origin", "http://"+host)
@@ -174,6 +178,30 @@ func TestLANSession(t *testing.T) {
 		apps.Body.Close()
 		if apps.StatusCode != want {
 			t.Fatal(apps.StatusCode)
+		}
+	}
+}
+
+func TestDockerBridgeHostLiterals(t *testing.T) {
+	t.Setenv("APPBOX_CONFIG_TEMPLATE", "docker")
+	t.Setenv("APPBOX_ALLOWED_HOSTS", "")
+	r, err := New("", t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	for host, code := range map[string]int{
+		"192.168.254.17:8300": 200, "[fd00:1234::1]:8300": 200,
+		"192.168.254.17.attacker.example": 403, "public.example": 403,
+		"8.8.8.8": 403, "169.254.169.254": 403, "localhost:+80": 403,
+	} {
+		req := httptest.NewRequest("GET", "/api/health", nil)
+		req.Host = host
+		req.Header.Set("X-Forwarded-Host", "192.168.254.17")
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		if w.Code != code {
+			t.Errorf("%q: got %d, want %d", host, w.Code, code)
 		}
 	}
 }

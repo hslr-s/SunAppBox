@@ -43,10 +43,10 @@ const networkOrigins = defineModel<string>("networkOrigins", { required: true })
         <NInput v-model:value="newName" :maxlength="64" :disabled="busy"
           :placeholder="t('appName')" @keyup.enter="!busy && newName.trim() && $emit('confirm')" />
       </NFormItem>
-      <NFormItem v-if="editing?.Kind === 'local'" :label="t('localPackageCompat')">
+      <NFormItem v-if="editing?.Kind === 'local' && !editing.Frame?.custom" :label="t('localPackageCompat')">
         <NSwitch v-model:value="compatible" :disabled="busy" :aria-label="t('localPackageCompat')" />
       </NFormItem>
-      <p>{{ t("localPackageCompatHint") }}</p>
+      <p v-if="!editing?.Frame?.custom">{{ t("localPackageCompatHint") }}</p>
       <NFormItem :label="t('networkRelay')">
         <NSwitch v-model:value="networkEnabled" :disabled="busy" :aria-label="t('networkRelay')" />
       </NFormItem>

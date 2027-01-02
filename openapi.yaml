@@ -517,7 +517,7 @@ components:
           schema:
             $ref: '#/components/schemas/Problem'
     Error422:
-      description: INVALID_ENTRY / ENTRY_REQUIRED / INVALID_ARCHIVE / INVALID_URL / INVALID_ICON / INVALID_FIELD
+      description: INVALID_ENTRY / ENTRY_REQUIRED / INVALID_ARCHIVE / INVALID_URL / INVALID_ICON / INVALID_FIELD / UNSUPPORTED_MANIFEST_VERSION
       headers:
         Request-Id:
           schema:
@@ -712,6 +712,7 @@ components:
             type: string
             enum:
             - FIXED_PATH
+            - NEWER_MANIFEST_MINOR
         entry:
           type: string
           minLength: 1
@@ -932,6 +933,12 @@ components:
           type: string
         warning:
           type: boolean
+        warnings:
+          type: array
+          items:
+            type: string
+            enum:
+            - NEWER_MANIFEST_MINOR
     PackageResult:
       oneOf:
       - $ref: '#/components/schemas/PackagePreview'

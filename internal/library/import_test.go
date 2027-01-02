@@ -79,3 +79,22 @@ func TestInstall(t *testing.T) {
 		t.Fatal("files left")
 	}
 }
+
+func TestCustomLimits(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "stage")
+	if err := os.Mkdir(root, 0700); err != nil {
+		t.Fatal(err)
+	}
+	limits := Limits{Upload: 10 << 20, File: 2 << 20, Total: 3 << 20}
+	b := NewBundle(root, limits)
+	if err := b.AddFile("big.html", bytes.NewReader(make([]byte, 3<<20))); err == nil {
+		t.Fatal("single file limit not enforced")
+	}
+	b2 := NewBundle(filepath.Join(t.TempDir(), "stage2"), limits)
+	if err := b2.AddFile("a.html", bytes.NewReader(make([]byte, 2<<20))); err != nil {
+		t.Fatal(err)
+	}
+	if err := b2.AddFile("b.html", bytes.NewReader(make([]byte, 2<<20))); err == nil {
+		t.Fatal("total extract limit not enforced")
+	}
+}

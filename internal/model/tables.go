@@ -18,6 +18,11 @@ type EmbedSettings struct {
 	Enabled bool
 	Origins string
 }
+type FooterSettings struct {
+	ID      int `gorm:"primaryKey;autoIncrement:false"`
+	Label   string
+	LinkURL string
+}
 type APIPrincipal struct {
 	ID, Name  string
 	CreatedAt int64
@@ -50,4 +55,13 @@ type APIIcon struct {
 	Digest                []byte
 	Width, Height         int
 	CreatedAt, RetainedAt int64
+}
+
+type PanelSettings struct {
+	ID          int `gorm:"primaryKey;autoIncrement:false"`
+	InstallKey  string
+	APIOrigin   string
+	PanelOrigin string
+	BoxOrigin   string
+	AccessToken string `json:"-"`
 }

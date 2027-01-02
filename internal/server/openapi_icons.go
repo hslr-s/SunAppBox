@@ -354,15 +354,9 @@ func (h *host) adminIcon(c *gin.Context) {
 	c.Header("Content-Security-Policy", "default-src 'none'; sandbox; object-src 'none'; base-uri 'none'")
 	c.Header("X-Frame-Options", "DENY")
 	c.Header("Cross-Origin-Resource-Policy", "same-origin")
-	if origin := c.GetHeader("Origin"); origin != "" {
-		scheme := "http://"
-		if c.Request.TLS != nil {
-			scheme = "https://"
-		}
-		if origin != scheme+c.Request.Host || c.GetHeader("Sec-Fetch-Site") == "cross-site" {
-			c.Status(403)
-			return
-		}
+	if !sameOrigin(c.Request) || c.GetHeader("Sec-Fetch-Site") == "cross-site" {
+		c.Status(403)
+		return
 	}
 	file := strings.ToLower(c.Param("file"))
 	if !strings.HasSuffix(file, ".png") || len(file) != 40 || !querySlug.MatchString(strings.TrimSuffix(file, ".png")) {

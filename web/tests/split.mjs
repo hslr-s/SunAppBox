@@ -32,7 +32,7 @@ export async function dragBar(page, axis, distance, cdp, second = false) {
 export async function fourGrid(page, cdp, frame, chooseApp, click) {
   await chooseApp("build");
   await page
-    .frameLocator('iframe[title="build"]')
+    .frameLocator('.panes article:not(.background-pane) iframe[title="build"]')
     .getByText("Vue build OK")
     .waitFor();
   await click("重置均分");
@@ -142,8 +142,15 @@ export async function fourGrid(page, cdp, frame, chooseApp, click) {
     await page.locator(".desk-name").getByText(name).waitFor();
   };
   await nameDesk("另存为", "Four");
-  await nameDesk("新建空工作台", "Spare");
+  await page.locator(".desk-more").click();
+  await page.locator(".desk-options").getByText("新建工作台", { exact: true }).click();
+  await page.locator(".n-modal").waitFor({ state: "detached" });
+  const fresh = (await page.locator(".desk-name span:last-child").innerText()).trim();
+  assert.match(fresh, /^工作台 \d+$/);
+  assert.equal(await page.locator("iframe:visible").count(), 0);
   await page.locator("nav .desktop").getByText("Four", { exact: true }).click();
+  if (await page.locator(".n-modal").isVisible())
+    await page.locator(".n-modal").getByText("放弃并切换", { exact: true }).click();
   await page.locator(".desk-name").getByText("Four").waitFor();
   await page.locator(".divider.y.second").waitFor();
   assert.deepEqual(await geometry(), saved);
@@ -157,7 +164,7 @@ export async function fourGrid(page, cdp, frame, chooseApp, click) {
   const slot0Path = new URL(await page.locator(".slot0 iframe").getAttribute("src"), page.url()).pathname;
   const closeSlot = slot0Path === keepPath ? ".slot1" : ".slot0";
   await page.locator(closeSlot).getByLabel("关闭").click();
-  assert.equal(await page.locator("iframe").count(), 3);
+  assert.equal(await page.locator(".panes article:not(.background-pane) iframe").count(), 3);
   await chooseApp("build");
   const reopenedSlot0Path = new URL(await page.locator(".slot0 iframe").getAttribute("src"), page.url()).pathname;
   await page.locator(reopenedSlot0Path === keepPath ? ".slot1" : ".slot0").getByLabel("关闭").click();

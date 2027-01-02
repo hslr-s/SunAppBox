@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useSuccess } from "./composables/useSuccess";
 import Icon from "./Icon.vue";
-import { t, errorText } from "./locales";
+import { brandName, t, errorText } from "./locales";
 import Login from "./views/Login.vue";
 import AppChangeDialog from "./components/AppChangeDialog.vue";
 import { useViewer } from "./composables/useViewer";
@@ -9,15 +9,19 @@ import { useSession } from "./composables/useSession";
 import { NSkeleton, NModal, NButton, NAlert, useMessage } from "naive-ui";
 import { collapsed } from "./preferences";
 import AppFrame from "./AppFrame.vue";
-import { siteUrl } from "./api/client";
-import { ref, defineAsyncComponent, watchEffect } from "vue";
+import { appWindowUrl } from "./api/client";
+import { computed, ref, defineAsyncComponent, watch, watchEffect } from "vue";
 import { useRouter } from "vue-router";
 import { request, type Card } from "./api/client";
+import type { FooterConfig, VersionInfo } from "./api/types";
+const CommunityStore = defineAsyncComponent(() => import("./views/CommunityStore.vue"));
+const About = defineAsyncComponent(() => import("./views/About.vue"));
 const Library = defineAsyncComponent(() => import("./views/Library.vue"));
 const Settings = defineAsyncComponent(() => import("./views/Settings.vue"));
 const ApiTokens = defineAsyncComponent(() => import("./views/ApiTokens.vue"));
 import Workspace from "./views/Workspace.vue";
 const Sidebar = defineAsyncComponent(() => import("./Sidebar.vue"));
+const PanelCardDialog = defineAsyncComponent(() => import("./components/PanelCardDialog.vue"));
 const ImportDialog = defineAsyncComponent(() => import("./ImportDialog.vue"));
 
 const success = useSuccess();
@@ -32,6 +36,48 @@ const localCompatibility = ref(false);
 const networkEnabled = ref(false);
 const networkOrigins = ref("");
 const updating = ref<Card>();
+const panelApp = ref<Card>();
+const footer = ref<FooterConfig>();
+const version = ref<VersionInfo>();
+const versionChecking = ref(false);
+const versionFailed = ref(false);
+let versionRequest = 0;
+async function loadVersion(force = false) {
+  if (versionChecking.value) return;
+  const current = ++versionRequest;
+  versionChecking.value = true;
+  try {
+    const info = await request<VersionInfo>(force ? "version/check" : "version", force ? "POST" : "GET");
+    if (current !== versionRequest) return;
+    version.value = info;
+    versionFailed.value = false;
+  } catch {
+    if (current !== versionRequest) return;
+    versionFailed.value = true;
+    if (version.value) version.value = { ...version.value, updateAvailable: false };
+  } finally {
+    if (current === versionRequest) versionChecking.value = false;
+  }
+}
+const footerLoading = ref(false);
+let footerRequest = 0;
+const footerURL = computed(() => {
+  const url = footer.value?.url;
+  if (url && /^https?:\/\//i.test(url)) return url;
+});
+async function loadFooter() {
+  if (footerLoading.value) return;
+  const current = ++footerRequest;
+  footerLoading.value = true;
+  try {
+    const config = await request<FooterConfig>("footer");
+    if (current === footerRequest) footer.value = config;
+  } catch (err) {
+    if (current === footerRequest) message.error(errorText((err as Error).message));
+  } finally {
+    if (current === footerRequest) footerLoading.value = false;
+  }
+}
 const {
   ready,
   logged,
@@ -50,6 +96,21 @@ const {
   editing.value = undefined;
   adding.value = false;
   updating.value = undefined;
+  panelApp.value = undefined;
+  footerRequest++;
+  footer.value = undefined;
+  footerLoading.value = false;
+  versionRequest++;
+  version.value = undefined;
+  versionChecking.value = false;
+  versionFailed.value = false;
+});
+watch(logged, (value, _, cleanup) => {
+  if (!value) return;
+  void loadFooter();
+  void loadVersion();
+  const timer = window.setInterval(() => { void loadVersion(); }, 60 * 60 * 1000);
+  cleanup(() => window.clearInterval(timer));
 });
 const {
   phone,
@@ -69,21 +130,31 @@ watchEffect(() => {
   else if (logged.value) {
     if (viewing.value) page = viewedApp.value?.Name || t("library");
     else if (apiView.value) page = t("apiTokens");
+    else if (router.currentRoute.value.path === "/store") page = t("store");
+    else if (router.currentRoute.value.path === "/about") page = t("about");
     else if (settingsView.value) page = t("settings");
-    else if (!libraryView.value) page = t("workspace") + " / " + (desk.value?.manager?.current?.Name || t("draft"));
+    else if (!libraryView.value) page = t("workspace") + " / " + (desk.value?.manager?.current?.Name || t("workspace"));
   }
-  document.title = page + " · Sun-AppBox";
+  document.title = page + " · " + brandName.value;
 });
 const focusOpened = (id: string) => desk.value?.focusOpened(id);
-function open(id: string) {
-  if (phone.value) {
-    router.push({
-      path: "/",
-      query: { view: id },
-      state: { fromLibrary: true },
-    });
+function openDirect(id: string) {
+  void router.push({ path: "/", query: { view: id } });
+}
+function openInDesk(id: string, target?: number | "new") {
+  if (phone.value) return openDirect(id);
+  const manager = desk.value?.manager;
+  if (!manager) return;
+  if (target === "new") return manager.createDesk(() => open(id));
+  const workspace = target === undefined ? undefined : manager.list.find(item => item.ID === target);
+  if (target !== undefined && !workspace) {
+    message.warning(t("deskConflict"));
     return;
   }
+  manager.select(workspace, () => open(id));
+}
+function open(id: string) {
+  if (phone.value) return openDirect(id);
 
   if (!opened.value.includes(id) && opened.value.length >= 32) {
     message.warning(t("limitDesk"));
@@ -160,6 +231,10 @@ function installed(online = false) {
   <NAlert v-if="error" type="error" closable @close="error = ''">{{
     errorText(error)
   }}</NAlert>
+  <NAlert v-if="ready && !logged && router.currentRoute.value.query.panel === '1'" type="info">
+    <a :href="router.resolve({path: '/workspace', query: {app: router.currentRoute.value.query.app}}).href"
+      target="_blank" rel="noopener noreferrer">{{ t("panelLoginOutside") }}</a>
+  </NAlert>
   <Login
     v-if="ready && !logged"
     :setup="setup"
@@ -194,38 +269,30 @@ function installed(online = false) {
     @cancel="editing = undefined"
   />
   <section class="viewer" v-if="logged && viewing">
-    <div class="viewer-tools">
-      <NButton quaternary :aria-label="t('library')" @click="leaveViewer"
-        ><Icon name="back"
-      /></NButton>
-      <strong>{{ viewedApp?.Name }}</strong>
+    <div class="viewer-tools" :class="{ 'viewer-tools-phone': phone }">
+      <NButton size="small" class="viewer-library" :aria-label="t('library')" :title="t('library')" @click="leaveViewer">
+        <template #icon><Icon name="library" /></template>
+        <span v-if="!phone" class="viewer-library-label">{{ t("library") }}</span>
+      </NButton>
+      <span v-if="!phone" class="viewer-divider" aria-hidden="true"></span>
+      <span class="viewer-title" :title="viewedApp?.Name">{{ viewedApp?.Name }}</span>
       <NButton
         v-if="viewedApp"
-        quaternary
+        size="small"
+        class="viewer-external"
         tag="a"
         target="_blank"
         rel="noopener noreferrer"
         :aria-label="t('newWindow')"
-        :href="
-          viewedApp.Kind === 'online'
-            ? siteUrl(viewedApp.URL) || undefined
-            : '/workspace?app=' + encodeURIComponent(viewedApp.ID)
-        "
+        :href="appWindowUrl(viewedApp) || undefined"
         ><Icon name="external"
       /></NButton>
     </div>
     <AppFrame v-if="viewedApp" :key="viewedApp.ID" :a="viewedApp" />
     <NAlert v-else-if="!busy" type="warning">{{ t("missing") }}</NAlert>
   </section>
-  <section v-if="logged && windowId && !phone">
-    <iframe
-      v-if="standalone && standalone.Kind !== 'online'"
-      style="display: block; height: 100dvh"
-      :title="standalone.Name"
-      :src="standalone.URL"
-      sandbox="allow-scripts"
-      referrerpolicy="no-referrer"
-    ></iframe>
+  <section v-if="logged && windowId && !phone" class="standalone-view">
+    <AppFrame v-if="standalone && standalone.Kind !== 'online'" :a="standalone" />
     <NAlert v-else-if="!busy" type="warning">{{ t("missing") }}</NAlert>
   </section>
   <div
@@ -239,11 +306,16 @@ function installed(online = false) {
       :total="catalogReady ? apps.length : undefined"
       :opened="opened.length"
       :manager="desk?.manager"
+      :version="version"
       @logout="confirmLogout = true"
     />
     <main :class="{ 'compact-main': !libraryView && !pageView }">
-      <Settings v-if="settingsView" />
+      <CommunityStore v-if="$route.path === '/store'" @installed="load" />
+      <Settings v-if="settingsView" :footer="footer" :footer-loading="footerLoading"
+        @footer-saved="footer = $event" @footer-retry="loadFooter" />
       <ApiTokens v-if="apiView" />
+      <About v-if="$route.path === '/about'" :version="version" :checking="versionChecking" :failed="versionFailed"
+        @check="loadVersion(true)" />
       <header v-if="libraryView" v-show="!pageView">
         <div class="library-heading">
           <h1>{{ t("library") }}</h1>
@@ -283,14 +355,22 @@ function installed(online = false) {
         :apps="apps"
         :opened="opened"
         :desks="desk?.manager?.list || []"
-        :focus-opened="focusOpened"
+        :current-desk="desk?.manager?.current?.ID"
+        :desk-busy="!desk?.manager || desk.manager.busy"
         @add="adding = true"
-        @open="open"
+        @open="openDirect"
+        @open-desk="openInDesk"
         @change="change"
         @update-package="updating = $event"
+        @add-panel="panelApp = $event"
         @close="opened = opened.filter((x) => x !== $event)"
       />
+      <footer v-if="footer?.text" class="custom-footer" :title="footer.text">
+        <a v-if="footerURL" :href="footerURL" target="_blank" rel="noopener noreferrer">{{ footer.text }}</a>
+        <span v-else>{{ footer.text }}</span>
+      </footer>
     </main>
+    <PanelCardDialog v-if="panelApp" :app="panelApp" @close="panelApp = undefined" />
     <ImportDialog
       v-if="updating || adding || (editing?.Kind === 'online' && !removing)"
       :site="adding || updating ? undefined : editing"
@@ -306,3 +386,7 @@ function installed(online = false) {
     />
   </div>
 </template>
+
+<style scoped>
+.standalone-view :deep(iframe) { display: block; height: 100dvh; }
+</style>

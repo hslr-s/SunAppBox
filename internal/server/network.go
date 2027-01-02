@@ -118,17 +118,40 @@ func allowedIP(ip netip.Addr, literal bool) bool {
 	return ip.Is4() || ip.IsPrivate() || netip.MustParsePrefix("2000::/3").Contains(ip)
 }
 func pinnedTarget(ctx context.Context, u *url.URL, requestHost string) (string, error) {
-	own := requestHost
-	if host, _, err := net.SplitHostPort(own); err == nil {
-		own = host
+	return resolvePinnedTarget(ctx, u, requestHost, true)
+}
+
+func resolvePinnedTarget(ctx context.Context, u *url.URL, requestHost string, allowLAN bool) (string, error) {
+	return resolveTarget(ctx, u, requestHost, allowLAN, false, "")
+}
+
+func resolveTarget(ctx context.Context, u *url.URL, requestHost string, allowLAN, allowPanelLocalPort bool, appPort string) (string, error) {
+	targets, err := resolveTargetAddresses(ctx, u, requestHost, allowLAN, allowPanelLocalPort, appPort)
+	if err != nil {
+		return "", err
+	}
+	return targets[0], nil
+}
+
+func resolveTargetAddresses(ctx context.Context, u *url.URL, requestHost string, allowLAN, allowPanelLocalPort bool, appPort string) ([]string, error) {
+	own, ownPort, err := net.SplitHostPort(requestHost)
+	if err != nil {
+		own = strings.Trim(requestHost, "[]")
 	}
 	name := u.Hostname()
-	if strings.EqualFold(strings.TrimSuffix(own, "."), name) {
-		return "", invalidTarget
+	sameHost := strings.EqualFold(strings.TrimSuffix(own, "."), name)
+	ip, err := netip.ParseAddr(name)
+	literal := err == nil
+	// This exception applies only to explicitly configured Sun-Panel private IPs.
+	// Browser and listener ports are both reserved for AppBox.
+	panelLocal := allowPanelLocalPort && literal && ip.IsPrivate() &&
+		appPort != "" && u.Port() != appPort && u.Port() != ownPort
+	if sameHost && !panelLocal {
+		return nil, invalidTarget
 	}
 	interfaces, err := net.InterfaceAddrs()
 	if err != nil {
-		return "", invalidTarget
+		return nil, invalidTarget
 	}
 	local := map[netip.Addr]bool{}
 	for _, addr := range interfaces {
@@ -136,24 +159,26 @@ func pinnedTarget(ctx context.Context, u *url.URL, requestHost string) (string, 
 			local[prefix.Addr().Unmap()] = true
 		}
 	}
-	ip, err := netip.ParseAddr(name)
-	literal := err == nil
 	targets := []netip.Addr{ip}
 	if !literal {
 		targets, err = net.DefaultResolver.LookupNetIP(ctx, "ip", name+".")
 		if err != nil {
-			return "", invalidTarget
+			return nil, invalidTarget
 		}
 	}
 	if len(targets) == 0 {
-		return "", invalidTarget
+		return nil, invalidTarget
 	}
 	for _, ip := range targets {
-		if local[ip.Unmap()] || !allowedIP(ip, literal) {
-			return "", invalidTarget
+		if (local[ip.Unmap()] && !panelLocal) || !allowedIP(ip, literal && allowLAN) {
+			return nil, invalidTarget
 		}
 	}
-	return net.JoinHostPort(targets[0].Unmap().String(), u.Port()), nil
+	out := make([]string, 0, len(targets))
+	for _, ip := range targets {
+		out = append(out, net.JoinHostPort(ip.Unmap().String(), u.Port()))
+	}
+	return out, nil
 }
 
 type networkCall struct {

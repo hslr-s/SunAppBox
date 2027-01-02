@@ -14,7 +14,7 @@ import {
 } from "naive-ui";
 import { t, errorText } from "./locales";
 import { request } from "./api/client";
-import { empty, type Layout, type Desk } from "./desks";
+import { cloneLayout, empty, isTemp, type Layout, type Desk } from "./desks";
 const layoutOpen = ref(false);
 const showLayoutHelp = ref(!localStorage.getItem("appbox.layoutHelpDismissed"));
 function dismissLayoutHelp() {
@@ -32,6 +32,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   activate: [next: Desk, previous?: Desk];
   remove: [];
+  discard: [id: number];
   prune: [list: Desk[]];
   restore: [layout: Layout];
 }>();
@@ -39,18 +40,21 @@ const success = useSuccess();
 const toast = useMessage();
 const current = ref<Desk>();
 const baseline = ref(JSON.stringify({ ...props.layout, IDs: [], Max: "" }));
-const dirty = computed(() => JSON.stringify(props.layout) !== baseline.value);
-const list = ref<Desk[]>([]);
+const saved = ref<Desk[]>([]);
+const temps = ref<Desk[]>(loadTemps());
+const list = computed(() => [...saved.value, ...temps.value]);
 const savedLayout = ref<Layout>();
-const mode = ref<
-  "discardChanges" | "createDesk" | "copyDesk" | "rename" | "deleteDesk" | "unsaved" | "save"
->();
+const mode = ref<"discardChanges" | "copyDesk" | "rename" | "deleteDesk" | "unsaved" | "save">();
 const name = ref(""),
   busy = ref(false),
   error = ref("");
 const pending = ref<Desk>();
+let pendingOpen: (() => void) | undefined;
 const targetDesk = ref<Desk>();
-const label = computed(() => current.value?.Name || t("draft"));
+const label = computed(() => current.value?.Name || t("workspace"));
+const dirty = computed(() =>
+  !current.value || isTemp(current.value) ? false : JSON.stringify(props.layout) !== baseline.value,
+);
 function warn(e: BeforeUnloadEvent) {
   if (dirty.value) {
     e.preventDefault();
@@ -62,14 +66,90 @@ onBeforeUnmount(() => window.removeEventListener("beforeunload", warn));
 const router = useRouter();
 const options = ref(false);
 const loaded = ref(false);
+const restoring = ref(false);
 const path = computed(() =>
-  current.value?.ID ? `/desk/${current.value.ID}` : "/workspace",
+  current.value ? `/desk/${current.value.ID}` : "/workspace",
 );
 const vFocusFirst = {
   mounted(el: HTMLElement) {
     el.querySelector("button")?.focus({ preventScroll: true });
   },
 };
+
+const TEMP_KEY = "appbox.tempDesks";
+const TEMP_SEQ_KEY = "appbox.tempDeskSeq";
+function loadTemps(): Desk[] {
+  try {
+    const raw = JSON.parse(localStorage.getItem(TEMP_KEY) || "[]");
+    if (!Array.isArray(raw)) return [];
+    return raw
+      .filter(
+        (d): d is Desk =>
+          !!d &&
+          typeof d === "object" &&
+          Number.isInteger(d.ID) &&
+          d.ID < 0 &&
+          typeof d.Name === "string" &&
+          d.Name.trim() !== "",
+      )
+      .map((d) => ({
+        ID: d.ID,
+        Version: 0,
+        Name: d.Name.trim().slice(0, 48),
+        Layout: cloneLayout(d.Layout),
+        Temporary: true,
+      }));
+  } catch {
+    return [];
+  }
+}
+function persistTemps() {
+  try {
+    localStorage.setItem(TEMP_KEY, JSON.stringify(temps.value));
+  } catch {
+    /* Storage may be disabled. */
+  }
+}
+function nextTempSeq(): number {
+  let seq = 0;
+  try {
+    const stored = Number(localStorage.getItem(TEMP_SEQ_KEY));
+    if (Number.isFinite(stored)) seq = Math.max(0, Math.floor(stored));
+  } catch {
+    /* Storage may be disabled. */
+  }
+  for (const d of temps.value) seq = Math.max(seq, -d.ID);
+  return seq + 1;
+}
+function makeTemp(): Desk {
+  const seq = nextTempSeq();
+  try {
+    localStorage.setItem(TEMP_SEQ_KEY, String(seq));
+  } catch {
+    /* Storage may be disabled. */
+  }
+  const names = new Set(list.value.map((d) => d.Name));
+  let n = seq;
+  while (names.has(t("workspace") + " " + n)) n++;
+  return {
+    ID: -seq,
+    Version: 0,
+    Name: (t("workspace") + " " + n).slice(0, 48),
+    Layout: empty(),
+    Temporary: true,
+  };
+}
+watch(
+  () => props.layout,
+  () => {
+    if (restoring.value || !isTemp(current.value)) return;
+    const layout = cloneLayout(props.layout);
+    if (JSON.stringify(layout) === JSON.stringify(current.value!.Layout)) return;
+    current.value!.Layout = layout;
+    persistTemps();
+  },
+  { flush: "post" },
+);
 
 watch(
   () => router.currentRoute.value.path,
@@ -79,7 +159,7 @@ watch(
   () => props.phone,
   (phone) => {
     close();
-    if (!phone && !loaded.value) run(loadList);
+    if (!phone && !loaded.value) void run(loadList).then(() => (loaded.value = true));
   },
   { immediate: true },
 );
@@ -87,7 +167,12 @@ watch(
   [() => router.currentRoute.value.path, loaded],
   async ([p, isLoaded]) => {
     if (props.phone || !isLoaded) return;
-    const match = /^\/desk\/(\d+)$/.exec(p);
+    if (p === "/workspace") {
+      if (busy.value) return;
+      await run(ensureWorkspace);
+      return;
+    }
+    const match = /^\/desk\/(-?\d+)$/.exec(p);
     if (!match || current.value?.ID === Number(match[1])) return;
     await nextTick();
     if (busy.value) return;
@@ -103,12 +188,14 @@ function close() {
   options.value = false;
   mode.value = undefined;
   pending.value = undefined;
+  pendingOpen = undefined;
   targetDesk.value = undefined;
   error.value = "";
 }
 function cancel() {
+  const stayInLibrary = pendingOpen && router.currentRoute.value.path === "/";
   close();
-  void restoreRoute();
+  if (!stayInLibrary) void restoreRoute();
 }
 async function run(task: () => Promise<void>) {
   if (busy.value) return;
@@ -125,68 +212,115 @@ async function run(task: () => Promise<void>) {
 }
 async function loadList() {
   const data = await request<Desk[]>("desks");
-  list.value = Array.isArray(data) ? data : [];
+  saved.value = Array.isArray(data) ? data : [];
   emit("prune", list.value);
-  loaded.value = true;
 }
 function showWorkspace() {
   if (!props.phone && router.currentRoute.value.path !== path.value)
     void router.push(path.value);
 }
-function select(d?: Desk) {
-  if (busy.value) return;
-  if (!d || current.value?.ID === d.ID) return showWorkspace();
-  run(() => choose(d));
+function select(d?: Desk, open?: () => void) {
+  if (busy.value || mode.value) return;
+  if (!d) return createDesk(open);
+  if (current.value?.ID === d.ID) {
+    if (open) open();
+    else showWorkspace();
+    return;
+  }
+  run(() => choose(d, open));
 }
 function saveCurrent() { if (dirty.value) run(save); }
 function discardCurrent() {
   const layout = savedLayout.value ?? empty();
-  emit("restore", JSON.parse(JSON.stringify(layout)));
+  emit("restore", cloneLayout(layout));
   baseline.value = JSON.stringify(layout);
 }
 defineExpose({ list, current, busy, dirty, select, path, saveCurrent, discardCurrent, createDesk, contextAction });
-function form(action: "copyDesk" | "rename" | "createDesk" | "save" | "deleteDesk", target?: Desk) {
+function form(action: "copyDesk" | "rename" | "save", target?: Desk) {
   targetDesk.value = target;
-  name.value = action === "rename" ? (target?.Name || label.value) : "";
+  name.value =
+    action === "rename"
+      ? (target?.Name || label.value)
+      : action === "save" && isTemp(current.value)
+        ? current.value!.Name
+        : "";
   mode.value = action;
   error.value = "";
 }
-function createDesk() {
-  if (!busy.value) form("createDesk");
+function createDesk(open?: () => void) {
+  if (busy.value || mode.value) return;
+  run(async () => {
+    if (!loaded.value) await loadList();
+    const empty = temps.value.find((d) => d.Layout.IDs.length === 0);
+    if (!empty) {
+      await choose(makeTemp(), open);
+      return;
+    }
+    if (current.value?.ID === empty.ID) {
+      if (open) open();
+      else showWorkspace();
+      return;
+    }
+    await choose(empty, open);
+  });
+}
+async function ensureWorkspace() {
+  if (current.value && isTemp(current.value)) {
+    await restoreRoute();
+    return;
+  }
+  await switchTo(temps.value[0] || makeTemp());
 }
 function contextAction(action: string | number, target: Desk) {
   if (busy.value) return;
   const operation = String(action);
   if (!(operation === "rename" || operation === "copyDesk" || operation === "deleteDesk")) return;
-  if (operation === "deleteDesk" && target.ID === current.value?.ID) {
+  if (operation === "deleteDesk" && target.ID === current.value?.ID && !isTemp(target)) {
     toast.warning(t("activeDeskProtected"));
     return;
   }
-  form(operation, target);
+  if (operation === "deleteDesk") requestDelete(target);
+  else form(operation, target);
+}
+function requestDelete(target?: Desk) {
+  if (!target) return;
+  if (target.Layout.IDs.length === 0 && !(target.ID === current.value?.ID && dirty.value)) {
+    void run(() => deleteDesk(target));
+    return;
+  }
+  targetDesk.value = target;
+  mode.value = "deleteDesk";
+  error.value = "";
 }
 async function write(Name: string, Layout: Layout, old?: Desk) {
-  const saved = await request<Desk>("desks", old ? "PUT" : "POST", {
+  const created = await request<Desk>("desks", old ? "PUT" : "POST", {
     ID: old?.ID || 0,
     Version: old?.Version || 0,
     Name,
     Layout,
   });
-  const index = list.value.findIndex((item) => item.ID === saved.ID);
-  if (index < 0) list.value.push(saved);
-  else list.value[index] = saved;
-  return saved;
+  const index = saved.value.findIndex((item) => item.ID === created.ID);
+  if (index < 0) saved.value.push(created);
+  else saved.value[index] = created;
+  return created;
 }
 function adopt(d: Desk) {
-  savedLayout.value = JSON.parse(JSON.stringify(d.Layout));
+  savedLayout.value = cloneLayout(d.Layout);
   emit("activate", d, current.value);
   current.value = d;
   baseline.value = JSON.stringify(d.Layout);
   if (!props.phone && router.currentRoute.value.path !== path.value)
     void router.push(path.value);
 }
-async function switchTo(d: Desk) {
-  if (!d.ID) d = await write(d.Name, empty());
-  else {
+async function switchTo(d: Desk, open?: () => void) {
+  if (isTemp(d)) {
+    if (!temps.value.some((item) => item.ID === d.ID)) {
+      temps.value.push(d);
+      persistTemps();
+    }
+  } else if (!d.ID) {
+    d = await write(d.Name, empty());
+  } else {
     await loadList();
     const target = list.value.find((item) => item.ID === d.ID);
     if (!target) {
@@ -204,10 +338,20 @@ async function switchTo(d: Desk) {
     await restoreRoute();
     return;
   }
-  adopt(d);
-  emit("restore", d.Layout);
+  restoring.value = true;
+  try {
+    adopt(d);
+    emit("restore", cloneLayout(d.Layout));
+    await nextTick();
+  } finally {
+    restoring.value = false;
+  }
   if (d.Missing) toast.warning(t("skipped"));
   close();
+  if (open) {
+    await nextTick();
+    open();
+  }
 }
 async function activateByRoute(id: number) {
   await loadList();
@@ -215,7 +359,8 @@ async function activateByRoute(id: number) {
   if (!target) {
     close();
     toast.warning(t("deskConflict"));
-    await restoreRoute();
+    if (current.value) await restoreRoute();
+    else await router.replace("/");
     return;
   }
   if (dirty.value) {
@@ -225,14 +370,24 @@ async function activateByRoute(id: number) {
   }
   await switchTo(target);
 }
-async function choose(d: Desk) {
+async function choose(d: Desk, open?: () => void) {
   if (dirty.value) {
     pending.value = d;
+    pendingOpen = open;
     mode.value = "unsaved";
-  } else await switchTo(d);
+  } else await switchTo(d, open);
 }
 async function save() {
   const old = current.value;
+  if (isTemp(old)) {
+    const saved = await write(name.value.trim(), props.layout);
+    temps.value = temps.value.filter((d) => d.ID !== old!.ID);
+    persistTemps();
+    adopt(saved);
+    success(t("deskSaved"));
+    close();
+    return;
+  }
   if (!old && mode.value !== "save") {
     form("save");
     return;
@@ -241,13 +396,12 @@ async function save() {
   adopt(d);
   success(t("deskSaved"));
   const next = pending.value;
+  const open = pendingOpen;
   close();
-  if (next && next.ID !== d.ID) await switchTo(next);
+  if (next && next.ID !== d.ID) await switchTo(next, open);
 }
 async function submit() {
   const action = mode.value;
-  if (action === "createDesk")
-    return choose({ ID: 0, Version: 0, Name: name.value, Layout: empty() });
   if (action === "save") return save();
   if (action === "copyDesk") {
     const source = targetDesk.value?.Layout || props.layout;
@@ -267,32 +421,59 @@ async function submit() {
   }
   if (action === "rename") {
     const target = targetDesk.value || current.value;
-    if (target) {
-      const saved = await write(name.value, target.Layout, target);
+    if (!target) return;
+    const nextName = name.value.trim();
+    if (isTemp(target)) {
+      if (!nextName || list.value.some((d) => d.ID !== target.ID && d.Name === nextName)) {
+        error.value = t("badDesk");
+        return;
+      }
+      target.Name = nextName;
+      persistTemps();
+    } else {
+      const saved = await write(nextName, target.Layout, target);
       if (current.value?.ID === target.ID) current.value = saved;
     }
   }
-  if (action === "deleteDesk") {
-    const target = targetDesk.value || current.value;
-    if (!target) return;
-    if (target.ID === current.value?.ID && dirty.value) {
-      error.value = t("saveBeforeDeleteDesk");
-      return;
-    }
-    await request("desks", "DELETE", {
-      ID: target.ID,
-      Version: target.Version,
-    });
-    list.value = list.value.filter((d) => d.ID !== target.ID);
-    if (current.value?.ID === target.ID) {
-      emit("remove");
-      emit("restore", empty());
-      current.value = undefined;
-      baseline.value = JSON.stringify(empty());
-      void router.replace("/workspace");
-    }
-  }
+  if (action === "deleteDesk") await deleteDesk(targetDesk.value || current.value);
   close();
+}
+async function deleteDesk(target?: Desk) {
+  if (!target) return;
+  if (isTemp(target)) {
+    temps.value = temps.value.filter((d) => d.ID !== target.ID);
+    persistTemps();
+    if (current.value?.ID === target.ID) {
+      emit("discard", target.ID);
+      current.value = undefined;
+      baseline.value = "";
+      const next = temps.value[0] || saved.value[0];
+      if (next) await switchTo(next);
+      else {
+        emit("restore", empty());
+        void router.replace("/");
+      }
+    }
+    close();
+    return;
+  }
+  if (target.ID === current.value?.ID && dirty.value) {
+    error.value = t("saveBeforeDeleteDesk");
+    return;
+  }
+  await request("desks", "DELETE", {
+    ID: target.ID,
+    Version: target.Version,
+  });
+  saved.value = saved.value.filter((d) => d.ID !== target.ID);
+  emit("prune", list.value);
+  if (current.value?.ID === target.ID) {
+    emit("remove");
+    emit("restore", empty());
+    current.value = undefined;
+    baseline.value = JSON.stringify(empty());
+    void router.replace("/workspace");
+  }
 }
 </script>
 <template>
@@ -361,12 +542,16 @@ async function submit() {
         @keydown.esc="options = false"
         @click="options = false"
       >
-        <NButton quaternary @click="run(save)"
+        <NButton quaternary @click="isTemp(current) ? form('save') : run(save)"
           ><template #icon><Icon name="save" /></template
           >{{ t("save") }}</NButton
         >
+        <NButton quaternary @click="createDesk()"
+          ><template #icon><Icon name="createDesk" /></template
+          >{{ t("newDesk") }}</NButton
+        >
         <NButton
-          v-for="action in ['copyDesk', 'createDesk', 'rename'] as const"
+          v-for="action in ['copyDesk', 'rename'] as const"
           v-show="action !== 'rename' || current"
           :key="action"
           quaternary
@@ -378,7 +563,7 @@ async function submit() {
           v-if="current"
           type="error"
           quaternary
-          @click="mode = 'deleteDesk'"
+          @click="requestDelete(current)"
           ><template #icon><Icon name="deleteDesk" /></template
           >{{ t("deleteDesk") }}</NButton
         >
@@ -397,7 +582,7 @@ async function submit() {
   >
     <p v-if="mode === 'unsaved'">{{ t("deskHint") }}</p>
     <p v-else-if="mode === 'discardChanges'">{{ t("discardLayoutWarning") }}</p>
-    <p v-else-if="mode === 'deleteDesk'">{{ targetDesk?.Name || label }} · {{ t("deleteHint") }}</p>
+    <p v-else-if="mode === 'deleteDesk'">{{ (targetDesk || current)?.Name || label }} · {{ t(isTemp(targetDesk || current) ? "deleteTempHint" : "deleteHint") }}</p>
     <NInput
       v-else
       v-model:value="name"
@@ -414,7 +599,7 @@ async function submit() {
       <template v-else-if="mode === 'unsaved'">
         <NButton
           :disabled="busy"
-          @click="pending && run(() => switchTo(pending!))"
+          @click="pending && run(() => switchTo(pending!, pendingOpen))"
           >{{ t("discard") }}</NButton
         >
         <NButton type="primary" :loading="busy" @click="run(save)">{{
@@ -447,7 +632,7 @@ async function submit() {
   gap: 8px;
   height: 49px;
   flex: none;
-  background: var(--topbar);
+  background: var(--workspace-bg);
   border-bottom: 1px solid var(--line);
 }
 .desk-name {

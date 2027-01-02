@@ -212,8 +212,8 @@ func TestEmbedInternalAppFraming(t *testing.T) {
 			t.Errorf("run XFO=%q, want %q", got, wantXFO)
 		}
 		csp := w.Header().Get("Content-Security-Policy")
-		if !strings.Contains(csp, "sandbox allow-scripts;") || !strings.Contains(csp, "frame-ancestors "+wantAncestors) {
-			t.Errorf("run CSP=%q, want sandbox and frame-ancestors %q", csp, wantAncestors)
+		if strings.Contains(csp, "sandbox") || !strings.Contains(csp, "frame-ancestors "+wantAncestors) {
+			t.Errorf("run CSP=%q, want unsandboxed and frame-ancestors %q", csp, wantAncestors)
 		}
 		if got := w.Header().Get("Access-Control-Allow-Origin"); got != "null" {
 			t.Errorf("run ACAO=%q", got)

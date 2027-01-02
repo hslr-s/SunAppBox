@@ -63,12 +63,13 @@ export const i18n = createI18n({
   messages,
 });
 export const { t, locale } = i18n.global;
+export const brandName = computed(() => locale.value.startsWith("zh-") ? "SunAppBox（光匣）" : "SunAppBox");
 export const ui = computed(() => languages[locale.value]);
 watch(
   locale,
   (value) => {
     document.documentElement.lang = value;
-    document.title = t("workspace") + " · Sun-AppBox";
+    document.title = t("workspace") + " · " + brandName.value;
     try {
       localStorage.setItem("appbox.locale", value);
     } catch {}

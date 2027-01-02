@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppArtwork from "../AppArtwork.vue";
 import { useRuntimes } from "../runtimes";
 import Icon from "../Icon.vue";
 import DeskMenu from "../DeskMenu.vue";
@@ -20,7 +21,7 @@ const props = defineProps<{
   focusOpened: (id: string) => void;
 }>();
 const emit = defineEmits(["add", "restore", "open", "change", "close", "swap", "reorder"]);
-const { frames, activate, remove, prune, fits, full } = useRuntimes(props);
+const { frames, activate, remove, discard, prune, fits, full } = useRuntimes(props);
 const panes = computed(() =>
   props.opened
     .map((id) => props.apps.find((a) => a.ID === id)!)
@@ -78,7 +79,7 @@ const layout = computed<Layout>(() => ({
   },
   Columns: {
     Enabled: columns.enabled.value,
-    Widths: columns.prefs.value.widths,
+    Widths: { ...columns.prefs.value.widths },
   },
 }));
 async function restore(l: Layout) {
@@ -204,6 +205,7 @@ function joinApp(id: string) {
       @activate="activate"
       @prune="prune"
       @remove="remove"
+      @discard="discard"
     >
       <template #tabs>
         <div class="tabs" @wheel="scrollTabs">
@@ -215,7 +217,8 @@ function joinApp(id: string) {
             :aria-label="t(displayOrder.slice(0, count).includes(a.ID) ? 'shownTip' : 'runningTip') + ': ' + a.Name"
             @click="selectTab(a.ID)"
           >
-            {{ a.Name }}
+            <span class="tab-artwork" aria-hidden="true"><AppArtwork :icon-id="a.IconID" :icon="a.Icon" :name="a.Name" /></span>
+            <span class="tab-name">{{ a.Name }}</span>
           </button>
         </div>
       </template>
@@ -292,9 +295,9 @@ function joinApp(id: string) {
             :type="displayOrder.slice(0, count).includes(app.ID) ? 'primary' : 'default'"
             @click="opened.includes(app.ID) ? (choosing = false, selectTab(app.ID)) : joinApp(app.ID)"
           >
-            <span class="picker-art" aria-hidden="true">{{
-              app.Icon || Array.from(app.Name)[0]
-            }}</span
+            <span class="picker-art" aria-hidden="true">
+              <AppArtwork :icon-id="app.IconID" :icon="app.Icon" :name="app.Name" />
+            </span
             ><span>{{ app.Name }}</span
             ><span
               v-if="opened.includes(app.ID)"
@@ -397,10 +400,11 @@ function joinApp(id: string) {
                   ? t('thirdParty') + ' · ' + t('siteHint')
                   : a.Name
               "
-              ><Icon v-if="a.Kind === 'online'" name="external" />{{
-                a.Name
-              }}</span
             >
+              <span class="pane-artwork" aria-hidden="true"><AppArtwork :icon-id="a.IconID" :icon="a.Icon" :name="a.Name" /></span>
+              <Icon v-if="a.Kind === 'online'" class="pane-external" name="external" />
+              <span class="pane-name">{{ a.Name }}</span>
+            </span>
             <div class="controls" @dblclick.stop>
               <NButton
                 quaternary
@@ -515,3 +519,57 @@ function joinApp(id: string) {
     </template>
   </section>
 </template>
+
+
+<style scoped>
+.tabs button {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+.tab-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tab-artwork {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 15px;
+  height: 15px;
+  overflow: hidden;
+  border-radius: 3px;
+  font-size: 10px;
+  line-height: 1;
+}
+.tab-artwork :deep(img) { display: block; width: 100%; height: 100%; object-fit: contain; }
+.picker-art { display: inline-grid; place-items: center; width: 32px; height: 32px; }
+.picker-art :deep(img) { width: 100%; height: 100%; object-fit: contain; border-radius: 5px; }
+.pane-title {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.pane-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pane-external { flex: none; }
+.move-pane svg { display: block; }
+.pane-artwork {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  margin-inline-end: 5px;
+  border-radius: 4px;
+  background: var(--soft);
+  overflow: hidden;
+  font-size: 11px;
+  line-height: 1;
+}
+.pane-artwork :deep(img) { display: block; width: 100%; height: 100%; object-fit: contain; }
+</style>

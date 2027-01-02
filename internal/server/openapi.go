@@ -35,11 +35,11 @@ type openapiState struct {
 	uploads    chan struct{}
 }
 
-func newOpenAPIState(db *openapiDB) *openapiState {
+func newOpenAPIState(db *openapiDB, external, gatewayTLS bool) *openapiState {
 	return &openapiState{
 		db:         db,
-		external:   os.Getenv("APPBOX_OPENAPI_EXTERNAL") == "1",
-		gatewayTLS: os.Getenv("APPBOX_OPENAPI_TLS") == "1",
+		external:   external,
+		gatewayTLS: gatewayTLS,
 		authFails:  map[string][]time.Time{},
 		ops:        map[string][]time.Time{},
 		uploads:    make(chan struct{}, 2),
@@ -82,26 +82,27 @@ type apiProblem struct {
 }
 
 var problemTitles = map[string]string{
-	"INVALID_REQUEST":    "请求无效",
-	"INVALID_TOKEN":      "令牌无效",
-	"INSUFFICIENT_SCOPE": "权限不足",
-	"APP_NOT_FOUND":      "应用不存在",
-	"APP_ID_CONFLICT":    "应用标识冲突",
-	"VERSION_CONFLICT":   "版本冲突",
-	"PACKAGE_CHANGED":    "包内容或当前版本已变化",
-	"KEY_CONFLICT":       "幂等键冲突",
-	"IN_PROGRESS":        "请求处理中",
-	"LIMIT_EXCEEDED":     "超出限制",
-	"UNSUPPORTED_MEDIA":  "不支持的媒体类型",
-	"INVALID_ENTRY":      "入口无效",
-	"ENTRY_REQUIRED":     "需要指定入口",
-	"INVALID_ARCHIVE":    "压缩包无效",
-	"INVALID_URL":        "网址无效",
-	"INVALID_ICON":       "图标无效",
-	"INVALID_FIELD":      "字段无效",
-	"RATE_LIMITED":       "请求过于频繁",
-	"INTERNAL":           "内部错误",
-	"UNAVAILABLE":        "服务不可用",
+	"UNSUPPORTED_MANIFEST_VERSION": "此应用需要更高版本的光匣，请升级光匣后再安装",
+	"INVALID_REQUEST":              "请求无效",
+	"INVALID_TOKEN":                "令牌无效",
+	"INSUFFICIENT_SCOPE":           "权限不足",
+	"APP_NOT_FOUND":                "应用不存在",
+	"APP_ID_CONFLICT":              "应用标识冲突",
+	"VERSION_CONFLICT":             "版本冲突",
+	"PACKAGE_CHANGED":              "包内容或当前版本已变化",
+	"KEY_CONFLICT":                 "幂等键冲突",
+	"IN_PROGRESS":                  "请求处理中",
+	"LIMIT_EXCEEDED":               "超出限制",
+	"UNSUPPORTED_MEDIA":            "不支持的媒体类型",
+	"INVALID_ENTRY":                "入口无效",
+	"ENTRY_REQUIRED":               "需要指定入口",
+	"INVALID_ARCHIVE":              "压缩包无效",
+	"INVALID_URL":                  "网址无效",
+	"INVALID_ICON":                 "图标无效",
+	"INVALID_FIELD":                "字段无效",
+	"RATE_LIMITED":                 "请求过于频繁",
+	"INTERNAL":                     "内部错误",
+	"UNAVAILABLE":                  "服务不可用",
 }
 
 func problem(status int, reason string) *apiProblem {
@@ -185,15 +186,9 @@ func (s *openapiState) guard(c *gin.Context) {
 	c.Header("Cache-Control", "no-store")
 
 	// Never relax the host UI's origin, CORS or CSRF boundaries.
-	if origin := c.GetHeader("Origin"); origin != "" {
-		scheme := "http://"
-		if c.Request.TLS != nil {
-			scheme = "https://"
-		}
-		if origin != scheme+c.Request.Host {
-			s.writeProblem(c, problem(400, "INVALID_REQUEST"))
-			return
-		}
+	if !sameOrigin(c.Request) {
+		s.writeProblem(c, problem(400, "INVALID_REQUEST"))
+		return
 	}
 	if c.GetHeader("Sec-Fetch-Site") == "cross-site" {
 		s.writeProblem(c, problem(400, "INVALID_REQUEST"))
