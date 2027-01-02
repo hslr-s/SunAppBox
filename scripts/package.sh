@@ -21,7 +21,7 @@ assets=()
 for platform in linux/amd64 linux/arm64 windows/amd64 windows/arm64 darwin/amd64 darwin/arm64; do
   os=${platform%/*}
   arch=${platform#*/}
-  name="sun-appbox-$tag-$os-$arch"
+  name="SunAppBox-$tag-$os-$arch"
   dir="$stage/$name"
   mkdir -p "$dir/web"
   cp -R web/dist "$dir/web/dist"

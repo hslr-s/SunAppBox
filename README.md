@@ -155,7 +155,7 @@ cd dist-release
 shasum -a 256 -c SHA256SUMS-v1.2.3.txt
 ```
 
-打包需要 Bash、`zip` 和 `sha256sum` 或 `shasum`。输出 Linux、Windows、macOS 各 amd64 与 arm64 的 ZIP。所有后端均以 `CGO_ENABLED=0` 编译，ZIP 自带 `web/dist/`、`conf/config.yaml`、`conf/config.example.yaml` 和启动脚本。解压后在 Linux/macOS 执行 `./start.sh`，Windows 执行 `start.cmd`，或直接运行对应二进制，然后打开 `http://127.0.0.1:8300`。启动脚本只切换程序目录并透传命令行参数，不再写死覆盖配置的环境变量；用户仍可用环境变量覆盖 YAML。升级时保留原 `conf/config.yaml` 和 `data/`，替换程序、静态资源和默认配置模板（不覆盖已存在的 `config.yaml`）。若新版有数据库迁移，回退时使用旧版程序与匹配备份。
+打包需要 Bash、`zip` 和 `sha256sum` 或 `shasum`。输出 Linux、Windows、macOS 各 amd64 与 arm64 的 `SunAppBox-vX.Y.Z-系统-架构.zip`。桌面安装包命名为 `SunAppBox-Desktop-壳版本-server-主程序版本-系统-架构.扩展名`。所有后端均以 `CGO_ENABLED=0` 编译，ZIP 自带 `web/dist/`、`conf/config.yaml`、`conf/config.example.yaml` 和启动脚本。解压后在 Linux/macOS 执行 `./start.sh`，Windows 执行 `start.cmd`，或直接运行对应二进制，然后打开 `http://127.0.0.1:8300`。启动脚本只切换程序目录并透传命令行参数，不再写死覆盖配置的环境变量；用户仍可用环境变量覆盖 YAML。升级时保留原 `conf/config.yaml` 和 `data/`，替换程序、静态资源和默认配置模板（不覆盖已存在的 `config.yaml`）。若新版有数据库迁移，回退时使用旧版程序与匹配备份。
 
 ### Docker Compose
 
